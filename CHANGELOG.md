@@ -1,6 +1,18 @@
 # Changelog
 
-All notable changes to **GlassCursor** from `v1` through `v9`.
+All notable changes to **GlassCursor** from `v1` through `v10`.
+
+## v10 — Single-File Windows 11 Setup Wizard (`GlassCursorSetup.exe`)
+- **Self-contained native Setup Wizard** (`src/installer.cpp` + `src/installer.rc`) with the GlassCursor app embedded directly inside one executable.
+- **Fluent Dark UI** (`#202020` / `#2B2B2B` / `#60CDFF`) with Welcome → Progress → Finish steps.
+- **One-click setup:** installs to `C:\Program Files\GlassCursor\GlassCursor.exe`, creates & trusts the local UIAccess Code Signing certificate, signs the executable, creates Start Menu & Desktop shortcuts, configures optional **Start with Windows**, and offers **Launch GlassCursor now**.
+- **GitHub Actions updated** to compile and attach `GlassCursorSetup.exe` automatically on every `v*` release tag.
+
+## v9.1.0 — UIAccess Manifest & Self-Signed Installer Script
+- Added embedded `uiAccess="true"` manifest and `install_uiaccess.ps1` script for drawing on top of Start Menu, Search Menu, Taskbar, and Notifications.
+
+## v9.0.1 — UTF-8 & Ampersand Fixes
+- Added `/utf-8` compiler flag, `\uXXXX` Unicode escapes, and `DT_NOPREFIX` for crisp glyphs and `&` labels.
 
 ## v9 — Native-Look Custom-Drawn Windows 11 Settings UI & Start/Search Fix
 - **Auto-Restore Cursor in Start & Search Menus:** Detects `StartMenuExperienceHost.exe`, `SearchHost.exe`, `SearchApp.exe`, and `ShellExperienceHost.exe` and temporarily restores the native Windows cursor while Start/Search is open, then seamlessly switches back to the glass cursor afterward.

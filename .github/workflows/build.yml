@@ -19,22 +19,27 @@ jobs:
       - name: Setup MSVC x64
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Compile GlassCursor.exe
+      - name: Compile GlassCursor and Setup Wizard
         shell: cmd
         run: |
           if not exist build mkdir build
           rc /nologo /fo build\resource.res src\resource.rc
-          cl /nologo /utf-8 /std:c++20 /O2 /EHsc /W4 /permissive- /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX src\main.cpp /Fe:build\GlassCursor.exe /Fo:build\main.obj /link /SUBSYSTEM:WINDOWS build\resource.res d3d11.lib dxgi.lib d3dcompiler.lib dcomp.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib comctl32.lib dwmapi.lib
+          cl /nologo /utf-8 /std:c++20 /O2 /EHsc /W4 /permissive- /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX src\main.cpp /Fe:build\GlassCursor_uiaccess.exe /Fo:build\main.obj /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='true'" build\resource.res d3d11.lib dxgi.lib d3dcompiler.lib dcomp.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib comctl32.lib dwmapi.lib
+          rc /nologo /fo build\installer.res src\installer.rc
+          cl /nologo /utf-8 /std:c++20 /O2 /EHsc /W4 /permissive- /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX src\installer.cpp /Fe:build\GlassCursorSetup.exe /Fo:build\installer.obj /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'" build\installer.res user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib dwmapi.lib comctl32.lib
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: GlassCursor-Windows-x64
-          path: build/GlassCursor.exe
+          path: |
+            build/GlassCursorSetup.exe
+            build/GlassCursor_uiaccess.exe
 
       - name: Create Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/GlassCursor.exe
+          files: |
+            build/GlassCursorSetup.exe
           generate_release_notes: true
