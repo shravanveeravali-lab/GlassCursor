@@ -28,16 +28,17 @@ using Microsoft::WRL::ComPtr;
 // ---------------------------------------------------------------------------
 // Constants & IDs
 // ---------------------------------------------------------------------------
-static constexpr int   kOverlayW    = 300;
-static constexpr int   kOverlayH    = 240;
-static constexpr float kHotspotX    = 68.0f;
-static constexpr float kHotspotY    = 68.0f;
-static constexpr int   kBadgeW      = 108;
-static constexpr int   kBadgeH      = 32;
-static constexpr UINT  kTrayMsg       = WM_APP + 1;
-static constexpr UINT  kTrayIconId    = 1;
-static constexpr UINT_PTR kModalTimerId = 42;
-static constexpr int   kAppIconRes    = 101;
+static constexpr int      kOverlayW      = 320;
+static constexpr int      kOverlayH      = 260;
+static constexpr float    kHotspotX      = 76.0f;
+static constexpr float    kHotspotY      = 76.0f;
+static constexpr int      kBadgeW        = 112;
+static constexpr int      kBadgeH        = 32;
+static constexpr int      kTrailCount    = 5;
+static constexpr UINT     kTrayMsg       = WM_APP + 1;
+static constexpr UINT     kTrayIconId    = 1;
+static constexpr UINT_PTR kModalTimerId  = 42;
+static constexpr int      kAppIconRes    = 101;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -49,38 +50,58 @@ static constexpr int   kAppIconRes    = 101;
 #define DWMWCP_ROUND 2
 #endif
 
+// Tint presets: Clear Ice, Smoke, Rose Quartz, Emerald, Amber Gold
+struct TintPreset { const wchar_t* name; float r, g, b; };
+static constexpr TintPreset kTintPresets[5] = {
+    { L"Ice",     1.00f, 1.00f, 1.00f },
+    { L"Smoke",   0.56f, 0.60f, 0.68f },
+    { L"Rose",    1.00f, 0.72f, 0.78f },
+    { L"Emerald", 0.58f, 0.96f, 0.80f },
+    { L"Gold",    1.00f, 0.84f, 0.52f },
+};
+
 enum MenuId : UINT
 {
-    IDM_OPEN_SETTINGS   = 1000,
-    IDM_MAT_GLASS       = 1001,
-    IDM_MAT_METAL       = 1002,
-    IDM_MAT_INK         = 1003,
-    IDM_MAT_CLAY        = 1004,
-    IDM_TOGGLE_REFRACT  = 1010,
-    IDM_TOGGLE_BREATHE  = 1011,
-    IDM_TOGGLE_SEARCH   = 1012,
-    IDM_TOGGLE_BADGE    = 1013,
-    IDM_TOGGLE_CAPSBADGE= 1014,
-    IDM_TOGGLE_FADEVID  = 1015,
-    IDM_TOGGLE_RIPPLE   = 1016,
-    IDM_TOGGLE_HIDESYS  = 1017,
-    IDM_TOGGLE_STARTUP  = 1018,
-    IDM_TOGGLE_MIC      = 1019,
-    IDM_SIZE_50         = 1020,
-    IDM_SIZE_75         = 1021,
-    IDM_SIZE_100        = 1022,
-    IDM_SIZE_125        = 1023,
-    IDM_SIZE_150        = 1024,
-    IDM_EXPORT_CURS     = 1030,
-    IDM_EXIT            = 1099,
+    IDM_OPEN_SETTINGS    = 1000,
+    IDM_MAT_GLASS        = 1001,
+    IDM_MAT_METAL        = 1002,
+    IDM_MAT_INK          = 1003,
+    IDM_MAT_CLAY         = 1004,
+    IDM_TOGGLE_REFRACT   = 1010,
+    IDM_TOGGLE_BREATHE   = 1011,
+    IDM_TOGGLE_SEARCH    = 1012,
+    IDM_TOGGLE_BADGE     = 1013,
+    IDM_TOGGLE_CAPSBADGE = 1014,
+    IDM_TOGGLE_FADEVID   = 1015,
+    IDM_TOGGLE_RIPPLE    = 1016,
+    IDM_TOGGLE_HIDESYS   = 1017,
+    IDM_TOGGLE_STARTUP   = 1018,
+    IDM_TOGGLE_MIC       = 1019,
+    IDM_TOGGLE_TRAIL     = 1025,
+    IDM_TOGGLE_TYPING    = 1026,
+    IDM_TOGGLE_SHORTCUTS = 1027,
+    IDM_TOGGLE_SPOTLIGHT = 1028,
+    IDM_SIZE_50          = 1020,
+    IDM_SIZE_75          = 1021,
+    IDM_SIZE_100         = 1022,
+    IDM_SIZE_125         = 1023,
+    IDM_SIZE_150         = 1024,
+    IDM_EXPORT_CURS      = 1030,
+    IDM_EXIT             = 1099,
 };
 
 enum SettingsCtrlId : int
 {
+    IDC_PREVIEW       = 2000,
     IDC_BTN_GLASS     = 2001,
     IDC_BTN_METAL     = 2002,
     IDC_BTN_INK       = 2003,
     IDC_BTN_CLAY      = 2004,
+    IDC_BTN_TINT0     = 2005,
+    IDC_BTN_TINT1     = 2006,
+    IDC_BTN_TINT2     = 2007,
+    IDC_BTN_TINT3     = 2008,
+    IDC_BTN_TINT4     = 2009,
     IDC_SLD_SIZE      = 2010,
     IDC_LBL_SIZE      = 2011,
     IDC_SLD_REFRACT   = 2012,
@@ -91,34 +112,39 @@ enum SettingsCtrlId : int
     IDC_CHK_BREATHE   = 2021,
     IDC_CHK_RIPPLE    = 2022,
     IDC_CHK_SEARCH    = 2023,
-    IDC_CHK_MUTEBADGE = 2024,
-    IDC_CHK_CAPSBADGE = 2025,
-    IDC_CHK_FADEVID   = 2026,
-    IDC_CHK_HIDESYS   = 2027,
-    IDC_CHK_STARTUP   = 2028,
-    IDC_BTN_EXPORT    = 2030,
-    IDC_BTN_MUTE      = 2031,
-    IDC_BTN_EXIT      = 2032,
+    IDC_CHK_TRAIL     = 2024,
+    IDC_CHK_TYPING    = 2025,
+    IDC_CHK_MUTEBADGE = 2026,
+    IDC_CHK_CAPSBADGE = 2027,
+    IDC_CHK_SHORTCUTS = 2028,
+    IDC_CHK_FADEVID   = 2029,
+    IDC_CHK_SPOTLIGHT = 2033,
+    IDC_CHK_HIDESYS   = 2034,
+    IDC_CHK_STARTUP   = 2035,
+    IDC_BTN_EXPORT    = 2040,
+    IDC_BTN_MUTE      = 2041,
+    IDC_BTN_EXIT      = 2042,
 };
 
 enum HotkeyId : int
 {
-    HK_GLASS    = 1,
-    HK_METAL    = 2,
-    HK_INK      = 3,
-    HK_CLAY     = 4,
-    HK_SEARCH   = 5,
-    HK_MUTE     = 6,
-    HK_SETTINGS = 7,
-    HK_HIDESYS  = 8,
-    HK_QUIT     = 9,
+    HK_GLASS     = 1,
+    HK_METAL     = 2,
+    HK_INK       = 3,
+    HK_CLAY      = 4,
+    HK_SEARCH    = 5,
+    HK_MUTE      = 6,
+    HK_SETTINGS  = 7,
+    HK_HIDESYS   = 8,
+    HK_SPOTLIGHT = 9,
+    HK_QUIT      = 10,
 };
 
 static const wchar_t* kStartupRegPath = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static const wchar_t* kStartupRegName = L"GlassCursor";
 
 // ---------------------------------------------------------------------------
-// Shader constant buffer (must match shader.h exactly: 112 bytes)
+// Shader constant buffer (must match shader.h exactly)
 // ---------------------------------------------------------------------------
 struct alignas(16) ShaderConstants
 {
@@ -134,14 +160,17 @@ struct alignas(16) ShaderConstants
     float bgOriginUV[2];
     float bgSizeUV[2];
     int   shape;
+    int   prevShape;
+    float shapeMorph;
     int   searchAnim;
     float opacity;
     float clickRipple;
     int   showBadge;
-    float pad0;
+    int   trailOn;
     float badgeOriginUV[2];
     float badgeSizeUV[2];
-    float pad1[2];
+    float tintColor[4];
+    float trail[kTrailCount][4];
 };
 
 // ---------------------------------------------------------------------------
@@ -149,29 +178,41 @@ struct alignas(16) ShaderConstants
 // ---------------------------------------------------------------------------
 struct AppState
 {
-    HWND hwnd         = nullptr;
-    HWND settingsHwnd = nullptr;
-    bool running      = true;
+    HWND  hwnd          = nullptr;
+    HWND  settingsHwnd  = nullptr;
+    HWND  spotlightHwnd = nullptr;
+    HHOOK kbHook        = nullptr;
+    bool  running       = true;
 
-    // User settings (persisted in %APPDATA%\GlassCursor\settings.ini)
+    // Persisted user settings
     int   material        = 0;     // 0=Glass, 1=Metal, 2=Ink, 3=Clay
+    int   tintPreset      = 0;     // 0..4
     bool  refractionOn    = true;
-    float refractStrength = 0.018f;// 0.0 .. 0.045
-    float frostedBlur     = 0.0f;  // 0.0 .. 1.0
+    float refractStrength = 0.018f;
+    float frostedBlur     = 0.0f;
     bool  breatheOn       = true;
     bool  rippleOn        = true;
-    bool  searchAnimOn    = true;
+    bool  searchAnimOn    = true;  // Only shows when busy/loading
+    bool  trailOn         = true;  // Subtle comet motion glow
+    bool  autoHideTyping  = true;  // Fade out while typing
     bool  mutedBadgeOn    = true;
-    bool  lockBadgesOn    = true;  // Caps Lock / Num Lock pill
+    bool  lockBadgesOn    = true;
+    bool  shortcutToastOn = true;  // Copied / Pasted / Undone
     bool  fadeVideoOn     = true;
+    bool  spotlightOn     = false;
     bool  hideSysCur      = true;
-    float userScale       = 1.0f;  // 0.4 .. 2.0
+    float userScale       = 1.0f;
 
-    bool sysCurHidden     = false;
+    bool sysCurHidden = false;
 
-    // Motion / click ripple state
+    // Motion, morph & click state
     POINT  lastCursor     = { 0, 0 };
+    POINT  trailPts[kTrailCount]{};
+    float  trailAlpha[kTrailCount]{};
+    double lastTrailSample = 0.0;
     double lastMoveTime   = 0.0;
+    double lastKeyTime    = -10.0;
+    double lastTickTime   = 0.0;
     float  smoothVx       = 0.0f;
     float  smoothVy       = 0.0f;
     float  smoothTiltX    = 0.0f;
@@ -181,30 +222,24 @@ struct AppState
     bool   prevBtnDown    = false;
     float  opacity        = 1.0f;
     int    currentShape   = 0;
+    int    prevShape      = 0;
+    float  shapeMorph     = 1.0f;
 
-    // Cached system cursor handles for shape detection
-    HCURSOR hCurHand     = nullptr;
-    HCURSOR hCurIBeam    = nullptr;
-    HCURSOR hCurWait     = nullptr;
-    HCURSOR hCurAppStart = nullptr;
-    HCURSOR hCurSizeWE   = nullptr;
-    HCURSOR hCurSizeNS   = nullptr;
-    HCURSOR hCurSizeNWSE = nullptr;
-    HCURSOR hCurSizeNESW = nullptr;
-    HCURSOR hCurCross    = nullptr;
-    HCURSOR hCurSizeAll  = nullptr;
+    // Cached system cursor handles
+    HCURSOR hCurHand = nullptr, hCurIBeam = nullptr, hCurWait = nullptr, hCurAppStart = nullptr;
+    HCURSOR hCurSizeWE = nullptr, hCurSizeNS = nullptr, hCurSizeNWSE = nullptr, hCurSizeNESW = nullptr;
+    HCURSOR hCurCross = nullptr, hCurSizeAll = nullptr;
 
-    // Badges (toast-style: pop briefly on state change, then auto-hide)
-    bool   isMicMuted    = false;
-    bool   prevMicMuted  = false;
-    bool   prevCapsOn    = false;
-    bool   prevNumOn     = false;
-    bool   badgesInited  = false;
-    double lastMuteCheck = -1.0;
-    bool   isInModalLoop = false;
-    double lastTickTime  = 0.0;
-    int    activeBadgeId = 0;    // 0=none, 1=Muted, 2=CAPS, 3=NUM
-    double badgeShowUntil = 0.0; // monotonic timestamp when toast hides
+    // Toast badges (0=none, 1=Muted, 2=CAPS, 3=NUM, 4=Copied, 5=Pasted, 6=Undone)
+    bool   isMicMuted     = false;
+    bool   prevMicMuted   = false;
+    bool   prevCapsOn     = false;
+    bool   prevNumOn      = false;
+    bool   badgesInited   = false;
+    double lastMuteCheck  = -1.0;
+    int    activeBadgeId  = 0;
+    double badgeShowUntil = 0.0;
+    volatile int pendingShortcutBadge = 0;
 
     // D3D11 / DXGI / DirectComposition
     ComPtr<ID3D11Device>              device;
@@ -223,26 +258,20 @@ struct AppState
     ComPtr<IDXGIOutputDuplication>    dupl;
     ComPtr<ID3D11Texture2D>           bgTex;
     ComPtr<ID3D11ShaderResourceView>  bgSrv;
-    UINT   bgTexW = 0;
-    UINT   bgTexH = 0;
+    UINT   bgTexW = 0, bgTexH = 0;
     bool   hasBgFrame = false;
-    int    desktopLeft = 0;
-    int    desktopTop  = 0;
-    int    desktopW    = 1920;
-    int    desktopH    = 1080;
+    int    desktopLeft = 0, desktopTop = 0, desktopW = 1920, desktopH = 1080;
     int    activeOutputIdx = -1;
-    double lastDuplRetry   = 0.0;
+    double lastDuplRetry = 0.0;
 
     // Badge textures
-    ComPtr<ID3D11ShaderResourceView> badgeSrvMuted;
-    ComPtr<ID3D11ShaderResourceView> badgeSrvCaps;
-    ComPtr<ID3D11ShaderResourceView> badgeSrvNum;
+    ComPtr<ID3D11ShaderResourceView> badgeSrv[7]; // index 1..6
 
-    // Core Audio mic endpoint
     ComPtr<IAudioEndpointVolume> micVolume;
 
     NOTIFYICONDATAW nid{};
     HBRUSH darkBrush = nullptr;
+    HBRUSH cardBrush = nullptr;
     HFONT  uiFont    = nullptr;
     HFONT  boldFont  = nullptr;
 };
@@ -250,7 +279,46 @@ struct AppState
 static AppState g_App;
 
 // ---------------------------------------------------------------------------
-// Settings Persistence (%APPDATA%\GlassCursor\settings.ini)
+// Monotonic clock
+// ---------------------------------------------------------------------------
+static double NowSeconds()
+{
+    static auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// ---------------------------------------------------------------------------
+// Passive Keyboard Hook (auto-hide while typing + Ctrl+C/V/Z shortcut toasts)
+// Never blocks or logs keystrokes.
+// ---------------------------------------------------------------------------
+static LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wp, LPARAM lp)
+{
+    if (nCode == HC_ACTION && (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN))
+    {
+        auto* k = reinterpret_cast<KBDLLHOOKSTRUCT*>(lp);
+        DWORD vk = k->vkCode;
+        bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+        bool alt  = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+
+        if (ctrl && !alt)
+        {
+            if (vk == 'C') g_App.pendingShortcutBadge = 4;      // Copied
+            else if (vk == 'V') g_App.pendingShortcutBadge = 5; // Pasted
+            else if (vk == 'Z') g_App.pendingShortcutBadge = 6; // Undone
+        }
+        else if (vk != VK_SHIFT && vk != VK_LSHIFT && vk != VK_RSHIFT &&
+                 vk != VK_CONTROL && vk != VK_LCONTROL && vk != VK_RCONTROL &&
+                 vk != VK_MENU && vk != VK_LMENU && vk != VK_RMENU &&
+                 vk != VK_LWIN && vk != VK_RWIN)
+        {
+            g_App.lastKeyTime = NowSeconds();
+        }
+    }
+    return CallNextHookEx(g_App.kbHook, nCode, wp, lp);
+}
+
+// ---------------------------------------------------------------------------
+// Settings Persistence
 // ---------------------------------------------------------------------------
 static std::wstring GetSettingsPath()
 {
@@ -267,45 +335,53 @@ static std::wstring GetSettingsPath()
 static void SaveSettings()
 {
     std::wstring path = GetSettingsPath();
-    auto writeInt = [&](const wchar_t* k, int v) {
+    auto w = [&](const wchar_t* k, int v) {
         WritePrivateProfileStringW(L"Settings", k, std::to_wstring(v).c_str(), path.c_str());
     };
-    writeInt(L"Material",        g_App.material);
-    writeInt(L"ScalePct",        static_cast<int>(std::lround(g_App.userScale * 100.0f)));
-    writeInt(L"RefractionOn",    g_App.refractionOn ? 1 : 0);
-    writeInt(L"RefractStrength", static_cast<int>(std::lround(g_App.refractStrength / 0.045f * 100.0f)));
-    writeInt(L"FrostedBlur",     static_cast<int>(std::lround(g_App.frostedBlur * 100.0f)));
-    writeInt(L"BreatheOn",       g_App.breatheOn ? 1 : 0);
-    writeInt(L"RippleOn",        g_App.rippleOn ? 1 : 0);
-    writeInt(L"SearchAnimOn",    g_App.searchAnimOn ? 1 : 0);
-    writeInt(L"MutedBadgeOn",    g_App.mutedBadgeOn ? 1 : 0);
-    writeInt(L"LockBadgesOn",    g_App.lockBadgesOn ? 1 : 0);
-    writeInt(L"FadeVideoOn",     g_App.fadeVideoOn ? 1 : 0);
-    writeInt(L"HideSysCur",      g_App.hideSysCur ? 1 : 0);
+    w(L"Material",        g_App.material);
+    w(L"TintPreset",      g_App.tintPreset);
+    w(L"ScalePct",        static_cast<int>(std::lround(g_App.userScale * 100.0f)));
+    w(L"RefractionOn",    g_App.refractionOn ? 1 : 0);
+    w(L"RefractStrength", static_cast<int>(std::lround(g_App.refractStrength / 0.045f * 100.0f)));
+    w(L"FrostedBlur",     static_cast<int>(std::lround(g_App.frostedBlur * 100.0f)));
+    w(L"BreatheOn",       g_App.breatheOn ? 1 : 0);
+    w(L"RippleOn",        g_App.rippleOn ? 1 : 0);
+    w(L"SearchAnimOn",    g_App.searchAnimOn ? 1 : 0);
+    w(L"TrailOn",         g_App.trailOn ? 1 : 0);
+    w(L"AutoHideTyping",  g_App.autoHideTyping ? 1 : 0);
+    w(L"MutedBadgeOn",    g_App.mutedBadgeOn ? 1 : 0);
+    w(L"LockBadgesOn",    g_App.lockBadgesOn ? 1 : 0);
+    w(L"ShortcutToastOn", g_App.shortcutToastOn ? 1 : 0);
+    w(L"FadeVideoOn",     g_App.fadeVideoOn ? 1 : 0);
+    w(L"HideSysCur",      g_App.hideSysCur ? 1 : 0);
 }
 
 static void LoadSettings()
 {
     std::wstring path = GetSettingsPath();
-    auto readInt = [&](const wchar_t* k, int defVal) {
+    auto r = [&](const wchar_t* k, int defVal) {
         return static_cast<int>(GetPrivateProfileIntW(L"Settings", k, defVal, path.c_str()));
     };
-    g_App.material        = std::clamp(readInt(L"Material", 0), 0, 3);
-    g_App.userScale       = std::clamp(readInt(L"ScalePct", 100), 40, 200) / 100.0f;
-    g_App.refractionOn    = readInt(L"RefractionOn", 1) != 0;
-    g_App.refractStrength = std::clamp(readInt(L"RefractStrength", 40), 0, 100) / 100.0f * 0.045f;
-    g_App.frostedBlur     = std::clamp(readInt(L"FrostedBlur", 0), 0, 100) / 100.0f;
-    g_App.breatheOn       = readInt(L"BreatheOn", 1) != 0;
-    g_App.rippleOn        = readInt(L"RippleOn", 1) != 0;
-    g_App.searchAnimOn    = readInt(L"SearchAnimOn", 1) != 0;
-    g_App.mutedBadgeOn    = readInt(L"MutedBadgeOn", 1) != 0;
-    g_App.lockBadgesOn    = readInt(L"LockBadgesOn", 1) != 0;
-    g_App.fadeVideoOn     = readInt(L"FadeVideoOn", 1) != 0;
-    g_App.hideSysCur      = readInt(L"HideSysCur", 1) != 0;
+    g_App.material        = std::clamp(r(L"Material", 0), 0, 3);
+    g_App.tintPreset      = std::clamp(r(L"TintPreset", 0), 0, 4);
+    g_App.userScale       = std::clamp(r(L"ScalePct", 100), 40, 200) / 100.0f;
+    g_App.refractionOn    = r(L"RefractionOn", 1) != 0;
+    g_App.refractStrength = std::clamp(r(L"RefractStrength", 40), 0, 100) / 100.0f * 0.045f;
+    g_App.frostedBlur     = std::clamp(r(L"FrostedBlur", 0), 0, 100) / 100.0f;
+    g_App.breatheOn       = r(L"BreatheOn", 1) != 0;
+    g_App.rippleOn        = r(L"RippleOn", 1) != 0;
+    g_App.searchAnimOn    = r(L"SearchAnimOn", 1) != 0;
+    g_App.trailOn         = r(L"TrailOn", 1) != 0;
+    g_App.autoHideTyping  = r(L"AutoHideTyping", 1) != 0;
+    g_App.mutedBadgeOn    = r(L"MutedBadgeOn", 1) != 0;
+    g_App.lockBadgesOn    = r(L"LockBadgesOn", 1) != 0;
+    g_App.shortcutToastOn = r(L"ShortcutToastOn", 1) != 0;
+    g_App.fadeVideoOn     = r(L"FadeVideoOn", 1) != 0;
+    g_App.hideSysCur      = r(L"HideSysCur", 1) != 0;
 }
 
 // ---------------------------------------------------------------------------
-// System cursor hide / restore + shape handles
+// System cursor hide / restore + shape detection
 // ---------------------------------------------------------------------------
 static const DWORD kSystemCursorIds[] = {
     32512, 32513, 32514, 32515, 32516,
@@ -339,14 +415,12 @@ static void RestoreSystemCursors()
 
 static void HideSystemCursors()
 {
-    if (g_App.sysCurHidden)
-        return;
+    if (g_App.sysCurHidden) return;
     BYTE andMask = 0xFF, xorMask = 0x00;
     for (DWORD id : kSystemCursorIds)
     {
         HCURSOR blank = CreateCursor(GetModuleHandleW(nullptr), 0, 0, 1, 1, &andMask, &xorMask);
-        if (blank)
-            SetSystemCursor(blank, id);
+        if (blank) SetSystemCursor(blank, id);
     }
     g_App.sysCurHidden = true;
     SnapshotSystemCursorHandles();
@@ -356,9 +430,7 @@ static int DetectCursorShape()
 {
     CURSORINFO ci{};
     ci.cbSize = sizeof(ci);
-    if (!GetCursorInfo(&ci) || !ci.hCursor)
-        return 0;
-
+    if (!GetCursorInfo(&ci) || !ci.hCursor) return 0;
     if (ci.hCursor == g_App.hCurHand)     return 1;
     if (ci.hCursor == g_App.hCurIBeam)    return 2;
     if (ci.hCursor == g_App.hCurWait ||
@@ -372,29 +444,19 @@ static int DetectCursorShape()
     return 0;
 }
 
-static LONG WINAPI CrashFilter(EXCEPTION_POINTERS*)
-{
-    RestoreSystemCursors();
-    return EXCEPTION_CONTINUE_SEARCH;
-}
-
-static void OnAtExit()
-{
-    RestoreSystemCursors();
-}
+static LONG WINAPI CrashFilter(EXCEPTION_POINTERS*) { RestoreSystemCursors(); return EXCEPTION_CONTINUE_SEARCH; }
+static void OnAtExit() { RestoreSystemCursors(); }
 
 // ---------------------------------------------------------------------------
-// Windows Startup Registry Toggle (HKCU, no admin required)
+// Startup Registry Toggle
 // ---------------------------------------------------------------------------
 static bool IsStartupEnabled()
 {
     HKEY hKey = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kStartupRegPath, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
-        return false;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kStartupRegPath, 0, KEY_READ, &hKey) != ERROR_SUCCESS) return false;
     wchar_t buf[MAX_PATH * 2]{};
     DWORD size = sizeof(buf), type = 0;
-    bool exists = (RegQueryValueExW(hKey, kStartupRegName, nullptr, &type,
-                                    reinterpret_cast<BYTE*>(buf), &size) == ERROR_SUCCESS);
+    bool exists = (RegQueryValueExW(hKey, kStartupRegName, nullptr, &type, reinterpret_cast<BYTE*>(buf), &size) == ERROR_SUCCESS);
     RegCloseKey(hKey);
     return exists;
 }
@@ -402,8 +464,7 @@ static bool IsStartupEnabled()
 static void SetStartupEnabled(bool enable)
 {
     HKEY hKey = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kStartupRegPath, 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
-        return;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kStartupRegPath, 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS) return;
     if (enable)
     {
         wchar_t exePath[MAX_PATH]{};
@@ -421,51 +482,91 @@ static void SetStartupEnabled(bool enable)
 }
 
 // ---------------------------------------------------------------------------
-// Fullscreen detection (Fade during videos)
+// Spotlight / Presentation Mode overlay window
+// ---------------------------------------------------------------------------
+static void UpdateSpotlight(POINT cursor)
+{
+    if (!g_App.spotlightOn)
+    {
+        if (g_App.spotlightHwnd)
+            ShowWindow(g_App.spotlightHwnd, SW_HIDE);
+        return;
+    }
+
+    if (!g_App.spotlightHwnd)
+    {
+        HINSTANCE hInst = GetModuleHandleW(nullptr);
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = hInst;
+        wc.hbrBackground = CreateSolidBrush(RGB(0, 0, 0));
+        wc.lpszClassName = L"GlassCursorSpotlightClass";
+        RegisterClassExW(&wc);
+
+        g_App.spotlightHwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            L"GlassCursorSpotlightClass", L"", WS_POPUP,
+            0, 0, 100, 100, nullptr, nullptr, hInst, nullptr);
+        SetLayeredWindowAttributes(g_App.spotlightHwnd, 0, 140, LWA_ALPHA);
+    }
+
+    int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+
+    SetWindowPos(g_App.spotlightHwnd, g_App.hwnd, vx, vy, vw, vh,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+    // Cut a smooth circular spotlight hole centered at the cursor
+    int cx = cursor.x - vx;
+    int cy = cursor.y - vy;
+    int rad = 115;
+    HRGN outer = CreateRectRgn(0, 0, vw, vh);
+    HRGN hole  = CreateEllipticRgn(cx - rad, cy - rad, cx + rad, cy + rad);
+    CombineRgn(outer, outer, hole, RGN_DIFF);
+    DeleteObject(hole);
+    SetWindowRgn(g_App.spotlightHwnd, outer, TRUE);
+}
+
+// ---------------------------------------------------------------------------
+// Fullscreen detection
 // ---------------------------------------------------------------------------
 static bool IsForegroundFullscreen()
 {
     HWND fg = GetForegroundWindow();
     if (!fg || fg == g_App.hwnd || fg == g_App.settingsHwnd ||
-        fg == GetDesktopWindow() || fg == GetShellWindow())
+        fg == g_App.spotlightHwnd || fg == GetDesktopWindow() || fg == GetShellWindow())
         return false;
-
     RECT r{};
-    if (!GetWindowRect(fg, &r))
-        return false;
-
+    if (!GetWindowRect(fg, &r)) return false;
     HMONITOR mon = MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
-    if (!GetMonitorInfoW(mon, &mi))
-        return false;
-
+    if (!GetMonitorInfoW(mon, &mi)) return false;
     return (r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top &&
             r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom);
 }
 
 // ---------------------------------------------------------------------------
-// Core Audio Microphone Mute Status + Toggle
+// Core Audio Microphone Mute + Toast Badges
 // ---------------------------------------------------------------------------
 static void InitMicEndpoint()
 {
     g_App.micVolume.Reset();
     ComPtr<IMMDeviceEnumerator> enumerator;
-    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                IID_PPV_ARGS(&enumerator))))
-        return;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator)))) return;
     ComPtr<IMMDevice> micDevice;
     if (FAILED(enumerator->GetDefaultAudioEndpoint(eCapture, eCommunications, &micDevice)))
-        if (FAILED(enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &micDevice)))
-            return;
+        if (FAILED(enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &micDevice))) return;
     micDevice->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
                         reinterpret_cast<void**>(g_App.micVolume.GetAddressOf()));
 }
 
 static void ToggleMicMute()
 {
-    if (!g_App.micVolume)
-        InitMicEndpoint();
+    if (!g_App.micVolume) InitMicEndpoint();
     if (g_App.micVolume)
     {
         BOOL muted = FALSE;
@@ -482,15 +583,12 @@ static void PollBadges(double now)
     if (g_App.mutedBadgeOn && (now - g_App.lastMuteCheck >= 0.20))
     {
         g_App.lastMuteCheck = now;
-        if (!g_App.micVolume)
-            InitMicEndpoint();
+        if (!g_App.micVolume) InitMicEndpoint();
         if (g_App.micVolume)
         {
             BOOL muted = FALSE;
-            if (SUCCEEDED(g_App.micVolume->GetMute(&muted)))
-                g_App.isMicMuted = (muted != FALSE);
-            else
-                g_App.micVolume.Reset();
+            if (SUCCEEDED(g_App.micVolume->GetMute(&muted))) g_App.isMicMuted = (muted != FALSE);
+            else g_App.micVolume.Reset();
         }
     }
     else if (!g_App.mutedBadgeOn)
@@ -511,90 +609,59 @@ static void PollBadges(double now)
         return;
     }
 
-    // Trigger a brief 2.2s toast only when a state actually turns ON (or changes)
+    // Shortcut toast (Ctrl+C / Ctrl+V / Ctrl+Z)
+    int sc = g_App.pendingShortcutBadge;
+    if (sc != 0)
+    {
+        g_App.pendingShortcutBadge = 0;
+        if (g_App.shortcutToastOn)
+        {
+            g_App.activeBadgeId  = sc;
+            g_App.badgeShowUntil = now + 1.3;
+        }
+    }
+
     if (g_App.mutedBadgeOn && g_App.isMicMuted != g_App.prevMicMuted)
     {
         g_App.prevMicMuted = g_App.isMicMuted;
-        if (g_App.isMicMuted)
-        {
-            g_App.activeBadgeId  = 1; // Muted
-            g_App.badgeShowUntil = now + 2.2;
-        }
-        else if (g_App.activeBadgeId == 1)
-        {
-            g_App.badgeShowUntil = now;
-        }
+        if (g_App.isMicMuted) { g_App.activeBadgeId = 1; g_App.badgeShowUntil = now + 2.2; }
+        else if (g_App.activeBadgeId == 1) g_App.badgeShowUntil = now;
     }
-    else
-    {
-        g_App.prevMicMuted = g_App.isMicMuted;
-    }
+    else g_App.prevMicMuted = g_App.isMicMuted;
 
     if (g_App.lockBadgesOn && capsOn != g_App.prevCapsOn)
     {
         g_App.prevCapsOn = capsOn;
-        if (capsOn)
-        {
-            g_App.activeBadgeId  = 2; // CAPS
-            g_App.badgeShowUntil = now + 1.8;
-        }
-        else if (g_App.activeBadgeId == 2)
-        {
-            g_App.badgeShowUntil = now;
-        }
+        if (capsOn) { g_App.activeBadgeId = 2; g_App.badgeShowUntil = now + 1.8; }
+        else if (g_App.activeBadgeId == 2) g_App.badgeShowUntil = now;
     }
-    else
-    {
-        g_App.prevCapsOn = capsOn;
-    }
+    else g_App.prevCapsOn = capsOn;
 
     if (g_App.lockBadgesOn && numOn != g_App.prevNumOn)
     {
         g_App.prevNumOn = numOn;
-        if (numOn)
-        {
-            g_App.activeBadgeId  = 3; // NUM
-            g_App.badgeShowUntil = now + 1.8;
-        }
-        else if (g_App.activeBadgeId == 3)
-        {
-            g_App.badgeShowUntil = now;
-        }
+        if (numOn) { g_App.activeBadgeId = 3; g_App.badgeShowUntil = now + 1.8; }
+        else if (g_App.activeBadgeId == 3) g_App.badgeShowUntil = now;
     }
-    else
-    {
-        g_App.prevNumOn = numOn;
-    }
+    else g_App.prevNumOn = numOn;
 
     if (g_App.activeBadgeId != 0 && now >= g_App.badgeShowUntil)
-    {
         g_App.activeBadgeId = 0;
-    }
 }
 
-// ---------------------------------------------------------------------------
-// Crisp GDI pill badge texture generator
-// ---------------------------------------------------------------------------
 static ComPtr<ID3D11ShaderResourceView> CreateBadgeTexture(const wchar_t* label,
-                                                            float dotR, float dotG, float dotB)
+                                                           float dotR, float dotG, float dotB)
 {
     BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth       = kBadgeW;
-    bmi.bmiHeader.biHeight      = -kBadgeH;
-    bmi.bmiHeader.biPlanes      = 1;
-    bmi.bmiHeader.biBitCount    = 32;
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = kBadgeW; bmi.bmiHeader.biHeight = -kBadgeH;
+    bmi.bmiHeader.biPlanes = 1; bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
 
     void* bits = nullptr;
     HDC memDC = CreateCompatibleDC(nullptr);
     HBITMAP hBmp = CreateDIBSection(memDC, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!hBmp || !bits)
-    {
-        if (hBmp) DeleteObject(hBmp);
-        DeleteDC(memDC);
-        return nullptr;
-    }
+    if (!hBmp || !bits) { if (hBmp) DeleteObject(hBmp); DeleteDC(memDC); return nullptr; }
 
     HGDIOBJ oldBmp = SelectObject(memDC, hBmp);
     std::memset(bits, 0, kBadgeW * kBadgeH * 4);
@@ -612,7 +679,6 @@ static ComPtr<ID3D11ShaderResourceView> CreateBadgeTexture(const wchar_t* label,
 
     std::vector<uint8_t> pixels(kBadgeW * kBadgeH * 4, 0);
     const uint8_t* textSrc = reinterpret_cast<const uint8_t*>(bits);
-
     float cx = kBadgeW * 0.5f, cy = kBadgeH * 0.5f;
     float hx = kBadgeW * 0.5f - 1.5f, hy = kBadgeH * 0.5f - 1.5f, r = hy;
 
@@ -703,6 +769,7 @@ static bool WriteStaticCurFile(const std::wstring& path, int material)
     std::vector<uint8_t> xorBits(S * S * 4, 0);
     int maskStride = ((S + 31) / 32) * 4;
     std::vector<uint8_t> andBits(maskStride * S, 0);
+    const auto& tp = kTintPresets[g_App.tintPreset];
 
     for (int y = 0; y < S; ++y)
     {
@@ -738,31 +805,31 @@ static bool WriteStaticCurFile(const std::wstring& path, int material)
             float r = 0.9f, g = 0.94f, b = 0.98f, a = 1.0f;
             if (material == 0)
             {
-                r = std::clamp(0.86f + fresnel * 0.14f + spec * 0.9f, 0.0f, 1.0f);
-                g = std::clamp(0.91f + fresnel * 0.09f + spec * 0.9f, 0.0f, 1.0f);
-                b = std::clamp(0.96f + fresnel * 0.04f + spec * 0.9f, 0.0f, 1.0f);
+                r = std::clamp((0.86f + fresnel * 0.14f) * tp.r + spec * 0.9f, 0.0f, 1.0f);
+                g = std::clamp((0.91f + fresnel * 0.09f) * tp.g + spec * 0.9f, 0.0f, 1.0f);
+                b = std::clamp((0.96f + fresnel * 0.04f) * tp.b + spec * 0.9f, 0.0f, 1.0f);
                 a = 0.42f + 0.48f * fresnel + 0.30f * spec;
             }
             else if (material == 1)
             {
                 float t = std::clamp(0.5f - 0.5f * ny + 0.25f * nx, 0.0f, 1.0f);
-                r = std::clamp(0.32f + 0.62f * t + spec * 0.9f + fresnel * 0.25f, 0.0f, 1.0f);
-                g = std::clamp(0.34f + 0.62f * t + spec * 0.9f + fresnel * 0.25f, 0.0f, 1.0f);
-                b = std::clamp(0.38f + 0.60f * t + spec * 0.9f + fresnel * 0.25f, 0.0f, 1.0f);
+                r = std::clamp((0.32f + 0.62f * t) * tp.r + spec * 0.9f + fresnel * 0.25f, 0.0f, 1.0f);
+                g = std::clamp((0.34f + 0.62f * t) * tp.g + spec * 0.9f + fresnel * 0.25f, 0.0f, 1.0f);
+                b = std::clamp((0.38f + 0.60f * t) * tp.b + spec * 0.9f + fresnel * 0.25f, 0.0f, 1.0f);
             }
             else if (material == 2)
             {
                 float rim = 1.0f - std::clamp((-d - 0.015f) / 0.04f, 0.0f, 1.0f);
-                r = std::clamp(0.08f + ndl * 0.08f + rim * 0.72f + spec * 0.18f, 0.0f, 1.0f);
-                g = std::clamp(0.09f + ndl * 0.08f + rim * 0.74f + spec * 0.18f, 0.0f, 1.0f);
-                b = std::clamp(0.11f + ndl * 0.08f + rim * 0.78f + spec * 0.18f, 0.0f, 1.0f);
+                r = std::clamp(0.08f + ndl * 0.08f + rim * 0.72f * tp.r + spec * 0.18f, 0.0f, 1.0f);
+                g = std::clamp(0.09f + ndl * 0.08f + rim * 0.74f * tp.g + spec * 0.18f, 0.0f, 1.0f);
+                b = std::clamp(0.11f + ndl * 0.08f + rim * 0.78f * tp.b + spec * 0.18f, 0.0f, 1.0f);
             }
             else
             {
                 float wrap = std::clamp((ndl + 0.45f) / 1.45f, 0.0f, 1.0f);
-                r = std::clamp(0.94f * (0.58f + 0.52f * wrap) + fresnel * 0.12f, 0.0f, 1.0f);
-                g = std::clamp(0.63f * (0.58f + 0.52f * wrap) + fresnel * 0.10f, 0.0f, 1.0f);
-                b = std::clamp(0.56f * (0.58f + 0.52f * wrap) + fresnel * 0.10f, 0.0f, 1.0f);
+                r = std::clamp(0.94f * tp.r * (0.58f + 0.52f * wrap) + fresnel * 0.12f, 0.0f, 1.0f);
+                g = std::clamp(0.63f * tp.g * (0.58f + 0.52f * wrap) + fresnel * 0.10f, 0.0f, 1.0f);
+                b = std::clamp(0.56f * tp.b * (0.58f + 0.52f * wrap) + fresnel * 0.10f, 0.0f, 1.0f);
             }
 
             float curA = mask * std::clamp(a, 0.0f, 1.0f);
@@ -817,15 +884,6 @@ static void ExportStaticCursors()
     WriteStaticCurFile(outDir + L"\\ink.cur",          2);
     WriteStaticCurFile(outDir + L"\\clay.cur",         3);
     ShellExecuteW(nullptr, L"open", outDir.c_str(), nullptr, nullptr, SW_SHOWDEFAULT);
-}
-
-// ---------------------------------------------------------------------------
-// Monotonic clock
-// ---------------------------------------------------------------------------
-static double NowSeconds()
-{
-    static auto start = std::chrono::steady_clock::now();
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
 // ---------------------------------------------------------------------------
@@ -894,9 +952,12 @@ static bool InitD3DAndDComp()
     sd.MaxLOD = D3D11_FLOAT32_MAX;
     if (FAILED(g_App.device->CreateSamplerState(&sd, &g_App.sampler))) return false;
 
-    g_App.badgeSrvMuted = CreateBadgeTexture(L"Muted", 225.0f,  65.0f,  68.0f);
-    g_App.badgeSrvCaps  = CreateBadgeTexture(L"CAPS",  245.0f, 165.0f,  45.0f);
-    g_App.badgeSrvNum   = CreateBadgeTexture(L"NUM",    65.0f, 165.0f, 245.0f);
+    g_App.badgeSrv[1] = CreateBadgeTexture(L"Muted",  225.0f,  65.0f,  68.0f);
+    g_App.badgeSrv[2] = CreateBadgeTexture(L"CAPS",   245.0f, 165.0f,  45.0f);
+    g_App.badgeSrv[3] = CreateBadgeTexture(L"NUM",     65.0f, 165.0f, 245.0f);
+    g_App.badgeSrv[4] = CreateBadgeTexture(L"Copied",  55.0f, 195.0f, 115.0f);
+    g_App.badgeSrv[5] = CreateBadgeTexture(L"Pasted",  90.0f, 165.0f, 250.0f);
+    g_App.badgeSrv[6] = CreateBadgeTexture(L"Undone", 235.0f, 155.0f,  60.0f);
     return true;
 }
 
@@ -910,7 +971,6 @@ static bool InitDesktopDuplicationForPoint(POINT pt)
     if (FAILED(g_App.device.As(&dxgiDevice))) return false;
     if (FAILED(dxgiDevice->GetAdapter(&adapter))) return false;
 
-    // Find monitor containing pt (fallback to output 0)
     int foundIdx = -1;
     ComPtr<IDXGIOutput> chosenOutput;
     DXGI_OUTPUT_DESC chosenDesc{};
@@ -918,32 +978,17 @@ static bool InitDesktopDuplicationForPoint(POINT pt)
     for (UINT i = 0; ; ++i)
     {
         ComPtr<IDXGIOutput> out;
-        if (adapter->EnumOutputs(i, &out) == DXGI_ERROR_NOT_FOUND)
-            break;
+        if (adapter->EnumOutputs(i, &out) == DXGI_ERROR_NOT_FOUND) break;
         DXGI_OUTPUT_DESC d{};
         if (SUCCEEDED(out->GetDesc(&d)))
         {
-            if (i == 0 && !chosenOutput)
-            {
-                chosenOutput = out;
-                chosenDesc = d;
-                foundIdx = 0;
-            }
-            if (PtInRect(&d.DesktopCoordinates, pt))
-            {
-                chosenOutput = out;
-                chosenDesc = d;
-                foundIdx = static_cast<int>(i);
-                break;
-            }
+            if (i == 0 && !chosenOutput) { chosenOutput = out; chosenDesc = d; foundIdx = 0; }
+            if (PtInRect(&d.DesktopCoordinates, pt)) { chosenOutput = out; chosenDesc = d; foundIdx = static_cast<int>(i); break; }
         }
     }
 
-    if (!chosenOutput)
-        return false;
-
-    if (g_App.dupl && g_App.activeOutputIdx == foundIdx)
-        return true;
+    if (!chosenOutput) return false;
+    if (g_App.dupl && g_App.activeOutputIdx == foundIdx) return true;
 
     g_App.dupl.Reset();
     g_App.hasBgFrame = false;
@@ -960,10 +1005,8 @@ static bool InitDesktopDuplicationForPoint(POINT pt)
 
 static void EnsureBgTexture(UINT w, UINT h, DXGI_FORMAT fmt)
 {
-    if (g_App.bgTex && g_App.bgTexW == w && g_App.bgTexH == h)
-        return;
-    g_App.bgSrv.Reset();
-    g_App.bgTex.Reset();
+    if (g_App.bgTex && g_App.bgTexW == w && g_App.bgTexH == h) return;
+    g_App.bgSrv.Reset(); g_App.bgTex.Reset();
 
     D3D11_TEXTURE2D_DESC td{};
     td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
@@ -972,17 +1015,14 @@ static void EnsureBgTexture(UINT w, UINT h, DXGI_FORMAT fmt)
     if (SUCCEEDED(g_App.device->CreateTexture2D(&td, nullptr, &g_App.bgTex)))
     {
         g_App.device->CreateShaderResourceView(g_App.bgTex.Get(), nullptr, &g_App.bgSrv);
-        g_App.bgTexW = w;
-        g_App.bgTexH = h;
+        g_App.bgTexW = w; g_App.bgTexH = h;
     }
 }
 
 static void UpdateDesktopFrame(double now, POINT cursor)
 {
-    if (!g_App.refractionOn || g_App.material != 0)
-        return;
+    if (!g_App.refractionOn || g_App.material != 0) return;
 
-    // Switch duplication automatically if cursor moved to another monitor
     RECT curRect = { g_App.desktopLeft, g_App.desktopTop,
                      g_App.desktopLeft + g_App.desktopW, g_App.desktopTop + g_App.desktopH };
     if (!g_App.dupl || !PtInRect(&curRect, cursor))
@@ -1001,9 +1041,7 @@ static void UpdateDesktopFrame(double now, POINT cursor)
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) return;
     if (FAILED(hr))
     {
-        g_App.dupl.Reset();
-        g_App.hasBgFrame = false;
-        g_App.lastDuplRetry = now;
+        g_App.dupl.Reset(); g_App.hasBgFrame = false; g_App.lastDuplRetry = now;
         return;
     }
 
@@ -1037,7 +1075,20 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
         g_App.opacity      = 1.0f;
     }
 
-    // Click detection (left / right mouse button)
+    // Trail history
+    if (now - g_App.lastTrailSample >= 0.016)
+    {
+        g_App.lastTrailSample = now;
+        for (int i = kTrailCount - 1; i > 0; --i)
+        {
+            g_App.trailPts[i]   = g_App.trailPts[i - 1];
+            g_App.trailAlpha[i] = g_App.trailAlpha[i - 1] * 0.82f;
+        }
+        g_App.trailPts[0]   = cursor;
+        g_App.trailAlpha[0] = moved ? std::min(1.0f, std::hypot(dx, dy) * 0.045f) : 0.0f;
+    }
+
+    // Click detection
     bool btnDown = ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) ||
                    ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
     if (g_App.rippleOn && btnDown && !g_App.prevBtnDown)
@@ -1048,40 +1099,47 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
     }
     g_App.prevBtnDown = btnDown;
 
-    // Click squish spring
     float targetSquish = (g_App.rippleOn && btnDown) ? 0.88f : 1.0f;
     g_App.clickSquish += (targetSquish - g_App.clickSquish) * std::min(1.0f, dt * 22.0f);
 
-    // Expanding ripple animation
     if (g_App.rippleProgress > 0.0f)
     {
         g_App.rippleProgress += dt * 2.6f;
-        if (g_App.rippleProgress >= 1.0f)
-            g_App.rippleProgress = 0.0f;
+        if (g_App.rippleProgress >= 1.0f) g_App.rippleProgress = 0.0f;
     }
 
+    // Auto-hide while typing (only when mouse hasn't moved recently)
     float idle = static_cast<float>(now - g_App.lastMoveTime);
+    bool typingHidden = g_App.autoHideTyping &&
+                        (now - g_App.lastKeyTime < 1.2) &&
+                        (g_App.lastKeyTime > g_App.lastMoveTime) &&
+                        (idle > 0.25f);
 
-    // Fade during videos
-    if (g_App.fadeVideoOn && idle > 1.5f && IsForegroundFullscreen())
-        g_App.opacity = std::max(0.0f, g_App.opacity - dt * 1.8f);
+    if (typingHidden || (g_App.fadeVideoOn && idle > 1.5f && IsForegroundFullscreen()))
+        g_App.opacity = std::max(0.0f, g_App.opacity - dt * 2.6f);
     else
-        g_App.opacity = std::min(1.0f, g_App.opacity + dt * 5.0f);
+        g_App.opacity = std::min(1.0f, g_App.opacity + dt * 6.0f);
 
-    g_App.currentShape = DetectCursorShape();
+    // Shape detection + smooth SDF morph
+    int detected = DetectCursorShape();
+    if (detected != g_App.currentShape)
+    {
+        g_App.prevShape    = g_App.currentShape;
+        g_App.currentShape = detected;
+        g_App.shapeMorph   = 0.0f;
+    }
+    if (g_App.shapeMorph < 1.0f)
+        g_App.shapeMorph = std::min(1.0f, g_App.shapeMorph + dt * 8.5f);
+
     PollBadges(now);
 
-    // Spring-smoothed 2D velocity tilt
     float vx = (dt > 0.0001f) ? (dx / dt) : 0.0f;
     float vy = (dt > 0.0001f) ? (dy / dt) : 0.0f;
     g_App.smoothVx += (vx - g_App.smoothVx) * std::min(1.0f, dt * 14.0f);
     g_App.smoothVy += (vy - g_App.smoothVy) * std::min(1.0f, dt * 14.0f);
-    float targetTX = std::clamp(g_App.smoothVx * 0.00009f, -0.18f, 0.18f);
-    float targetTY = std::clamp(g_App.smoothVy * 0.00008f, -0.25f, 0.25f);
-    g_App.smoothTiltX += (targetTX - g_App.smoothTiltX) * std::min(1.0f, dt * 12.0f);
-    g_App.smoothTiltY += (targetTY - g_App.smoothTiltY) * std::min(1.0f, dt * 12.0f);
+    g_App.smoothTiltX += (std::clamp(g_App.smoothVx * 0.00009f, -0.18f, 0.18f) - g_App.smoothTiltX) * std::min(1.0f, dt * 12.0f);
+    g_App.smoothTiltY += (std::clamp(g_App.smoothVy * 0.00008f, -0.25f, 0.25f) - g_App.smoothTiltY) * std::min(1.0f, dt * 12.0f);
 
-    // Breathing
     float breathe = 1.0f;
     if (g_App.breatheOn && idle > 0.8f)
     {
@@ -1093,20 +1151,19 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
     int winY = cursor.y - static_cast<int>(kHotspotY);
     SetWindowPos(g_App.hwnd, HWND_TOPMOST, winX, winY, kOverlayW, kOverlayH,
                  SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    // Keep overlay above newly opened Settings controls, menus, and popups
     if (g_App.settingsHwnd && IsWindowVisible(g_App.settingsHwnd))
         BringWindowToTop(g_App.hwnd);
 
+    UpdateSpotlight(cursor);
     UpdateDesktopFrame(now, cursor);
 
-    // Badge selection
     ID3D11ShaderResourceView* activeBadgeSrv = nullptr;
-    if (g_App.activeBadgeId == 1)      activeBadgeSrv = g_App.badgeSrvMuted.Get();
-    else if (g_App.activeBadgeId == 2) activeBadgeSrv = g_App.badgeSrvCaps.Get();
-    else if (g_App.activeBadgeId == 3) activeBadgeSrv = g_App.badgeSrvNum.Get();
+    if (g_App.activeBadgeId >= 1 && g_App.activeBadgeId <= 6)
+        activeBadgeSrv = g_App.badgeSrv[g_App.activeBadgeId].Get();
 
     float badgeX = kHotspotX + 54.0f * g_App.userScale;
     float badgeY = kHotspotY + 46.0f * g_App.userScale;
+    const auto& tp = kTintPresets[g_App.tintPreset];
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(g_App.ctx->Map(g_App.cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
@@ -1129,16 +1186,25 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
         c->bgSizeUV[0]      = static_cast<float>(kOverlayW) / static_cast<float>(std::max(1, g_App.desktopW));
         c->bgSizeUV[1]      = static_cast<float>(kOverlayH) / static_cast<float>(std::max(1, g_App.desktopH));
         c->shape            = g_App.currentShape;
+        c->prevShape        = g_App.prevShape;
+        c->shapeMorph       = g_App.shapeMorph;
         c->searchAnim       = g_App.searchAnimOn ? 1 : 0;
         c->opacity          = g_App.opacity;
         c->clickRipple      = g_App.rippleProgress;
         c->showBadge        = (activeBadgeSrv != nullptr) ? 1 : 0;
-        c->pad0             = 0.0f;
+        c->trailOn          = g_App.trailOn ? 1 : 0;
         c->badgeOriginUV[0] = badgeX / static_cast<float>(kOverlayW);
         c->badgeOriginUV[1] = badgeY / static_cast<float>(kOverlayH);
         c->badgeSizeUV[0]   = static_cast<float>(kBadgeW) / static_cast<float>(kOverlayW);
         c->badgeSizeUV[1]   = static_cast<float>(kBadgeH) / static_cast<float>(kOverlayH);
-        c->pad1[0] = c->pad1[1] = 0.0f;
+        c->tintColor[0]     = tp.r; c->tintColor[1] = tp.g; c->tintColor[2] = tp.b; c->tintColor[3] = 1.0f;
+        for (int i = 0; i < kTrailCount; ++i)
+        {
+            c->trail[i][0] = static_cast<float>(g_App.trailPts[i].x - cursor.x);
+            c->trail[i][1] = static_cast<float>(g_App.trailPts[i].y - cursor.y);
+            c->trail[i][2] = g_App.trailAlpha[i];
+            c->trail[i][3] = 0.0f;
+        }
         g_App.ctx->Unmap(g_App.cb.Get(), 0);
     }
 
@@ -1157,35 +1223,127 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
     ID3D11ShaderResourceView* srvs[2] = { g_App.bgSrv.Get(), activeBadgeSrv };
     g_App.ctx->PSSetShaderResources(0, 2, srvs);
     g_App.ctx->Draw(3, 0);
-
     ID3D11ShaderResourceView* nullSrvs[2] = { nullptr, nullptr };
     g_App.ctx->PSSetShaderResources(0, 2, nullSrvs);
     g_App.swapChain->Present(1, 0);
 
-    // Report whether we need high-rate rendering or can sleep lightly
     isActive = moved || btnDown || g_App.rippleProgress > 0.0f ||
-               g_App.searchAnimOn || g_App.currentShape == 3 ||
+               g_App.shapeMorph < 1.0f || g_App.currentShape == 3 ||
                idle < 1.2f || (g_App.opacity > 0.01f && g_App.opacity < 0.99f) ||
-               g_App.breatheOn;
+               g_App.breatheOn || g_App.activeBadgeId != 0;
 }
 
 // ---------------------------------------------------------------------------
-// Dark-Glass Settings Window
+// Live Preview Card inside Settings Window (owner-drawn)
+// ---------------------------------------------------------------------------
+static void DrawPreviewBox(HDC hdc, const RECT& rc)
+{
+    int w = rc.right - rc.left;
+    int h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0) return;
+
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w; bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1; bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    std::vector<uint8_t> buf(w * h * 4, 0);
+    const auto& tp = kTintPresets[g_App.tintPreset];
+    float scalePx = 56.0f * std::clamp(g_App.userScale, 0.5f, 1.45f);
+    float cx = w * 0.5f - scalePx * 0.34f;
+    float cy = h * 0.5f - scalePx * 0.40f;
+
+    for (int y = 0; y < h; ++y)
+    {
+        for (int x = 0; x < w; ++x)
+        {
+            // Subtle dark checkerboard/grid background to showcase glass transparency
+            bool grid = ((x / 16) + (y / 16)) % 2 == 0;
+            float bgR = grid ? 38.0f : 30.0f;
+            float bgG = grid ? 44.0f : 35.0f;
+            float bgB = grid ? 56.0f : 46.0f;
+
+            // Soft tint glow in center
+            float gd = std::hypot((x - w * 0.5f) / w, (y - h * 0.5f) / h);
+            float gl = std::exp(-gd * gd * 9.0f) * 0.25f;
+            bgR += gl * tp.r * 90.0f;
+            bgG += gl * tp.g * 110.0f;
+            bgB += gl * tp.b * 135.0f;
+
+            float px = (x - cx) / scalePx + 0.02f;
+            float py = (y - cy) / scalePx + 0.02f;
+            float d  = CpuSdArrow(px, py);
+            float aa = 0.025f;
+            float mask = 1.0f - std::clamp((d + aa) / (2.0f * aa), 0.0f, 1.0f);
+
+            if (mask > 0.001f)
+            {
+                float depth = std::clamp(-d / 0.19f, 0.0f, 1.0f);
+                float fresnel = std::pow(1.0f - depth, 2.0f);
+                float r = 0.9f, g = 0.9f, b = 0.9f, a = 1.0f;
+                if (g_App.material == 0)
+                {
+                    r = (0.72f + 0.28f * fresnel) * tp.r;
+                    g = (0.78f + 0.22f * fresnel) * tp.g;
+                    b = (0.85f + 0.15f * fresnel) * tp.b;
+                    a = 0.45f + 0.45f * fresnel + g_App.frostedBlur * 0.20f;
+                }
+                else if (g_App.material == 1)
+                {
+                    float t = std::clamp(0.65f - py * 0.55f, 0.2f, 1.0f);
+                    r = t * tp.r; g = t * tp.g; b = t * tp.b;
+                }
+                else if (g_App.material == 2)
+                {
+                    float rim = 1.0f - std::clamp((-d - 0.02f) / 0.05f, 0.0f, 1.0f);
+                    r = 0.09f + rim * 0.78f * tp.r;
+                    g = 0.10f + rim * 0.80f * tp.g;
+                    b = 0.12f + rim * 0.84f * tp.b;
+                }
+                else
+                {
+                    r = 0.94f * tp.r * (0.72f + 0.28f * depth);
+                    g = 0.63f * tp.g * (0.72f + 0.28f * depth);
+                    b = 0.56f * tp.b * (0.72f + 0.28f * depth);
+                }
+                float mix = mask * std::clamp(a, 0.0f, 1.0f);
+                bgR = r * 255.0f * mix + bgR * (1.0f - mix);
+                bgG = g * 255.0f * mix + bgG * (1.0f - mix);
+                bgB = b * 255.0f * mix + bgB * (1.0f - mix);
+            }
+
+            int idx = (y * w + x) * 4;
+            buf[idx + 0] = static_cast<uint8_t>(std::clamp(bgB, 0.0f, 255.0f));
+            buf[idx + 1] = static_cast<uint8_t>(std::clamp(bgG, 0.0f, 255.0f));
+            buf[idx + 2] = static_cast<uint8_t>(std::clamp(bgR, 0.0f, 255.0f));
+            buf[idx + 3] = 255;
+        }
+    }
+    StretchDIBits(hdc, rc.left, rc.top, w, h, 0, 0, w, h, buf.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
+}
+
+// ---------------------------------------------------------------------------
+// Settings Window
 // ---------------------------------------------------------------------------
 static void SyncSettingsUI()
 {
     if (!g_App.settingsHwnd) return;
     HWND h = g_App.settingsHwnd;
 
-    CheckDlgButton(h, IDC_CHK_REFRACT,   g_App.refractionOn ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_BREATHE,   g_App.breatheOn    ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_RIPPLE,    g_App.rippleOn     ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_SEARCH,    g_App.searchAnimOn ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_MUTEBADGE, g_App.mutedBadgeOn ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_CAPSBADGE, g_App.lockBadgesOn ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_FADEVID,   g_App.fadeVideoOn  ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_HIDESYS,   g_App.hideSysCur   ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_STARTUP,   IsStartupEnabled() ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_REFRACT,   g_App.refractionOn    ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_BREATHE,   g_App.breatheOn       ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_RIPPLE,    g_App.rippleOn        ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_SEARCH,    g_App.searchAnimOn    ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_TRAIL,     g_App.trailOn         ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_TYPING,    g_App.autoHideTyping  ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_MUTEBADGE, g_App.mutedBadgeOn    ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_CAPSBADGE, g_App.lockBadgesOn    ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_SHORTCUTS, g_App.shortcutToastOn ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_FADEVID,   g_App.fadeVideoOn     ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_SPOTLIGHT, g_App.spotlightOn     ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_HIDESYS,   g_App.hideSysCur      ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_STARTUP,   IsStartupEnabled()    ? BST_CHECKED : BST_UNCHECKED);
 
     int sizePct = static_cast<int>(std::lround(g_App.userScale * 100.0f));
     SendDlgItemMessageW(h, IDC_SLD_SIZE, TBM_SETPOS, TRUE, sizePct);
@@ -1210,6 +1368,13 @@ static void SyncSettingsUI()
         swprintf_s(label, g_App.material == i ? L"[ %s ]" : L"%s", matNames[i]);
         SetDlgItemTextW(h, IDC_BTN_GLASS + i, label);
     }
+    for (int i = 0; i < 5; ++i)
+    {
+        wchar_t label[32]{};
+        swprintf_s(label, g_App.tintPreset == i ? L"[%s]" : L"%s", kTintPresets[i].name);
+        SetDlgItemTextW(h, IDC_BTN_TINT0 + i, label);
+    }
+    InvalidateRect(GetDlgItem(h, IDC_PREVIEW), nullptr, FALSE);
 }
 
 static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -1223,6 +1388,17 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         SetTextColor(hdc, RGB(236, 240, 248));
         SetBkColor(hdc, RGB(24, 27, 35));
         return reinterpret_cast<LRESULT>(g_App.darkBrush);
+    }
+
+    case WM_DRAWITEM:
+    {
+        auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+        if (dis && dis->CtlID == IDC_PREVIEW)
+        {
+            DrawPreviewBox(dis->hDC, dis->rcItem);
+            return TRUE;
+        }
+        break;
     }
 
     case WM_HSCROLL:
@@ -1249,6 +1425,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             swprintf_s(buf, L"Frosted blur: %d%%", pos);
             SetDlgItemTextW(hwnd, IDC_LBL_BLUR, buf);
         }
+        InvalidateRect(GetDlgItem(hwnd, IDC_PREVIEW), nullptr, FALSE);
         SaveSettings();
         return 0;
     }
@@ -1262,23 +1439,30 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         case IDC_BTN_METAL: g_App.material = 1; break;
         case IDC_BTN_INK:   g_App.material = 2; break;
         case IDC_BTN_CLAY:  g_App.material = 3; break;
-        case IDC_CHK_REFRACT:   g_App.refractionOn = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_BREATHE:   g_App.breatheOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_RIPPLE:    g_App.rippleOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_SEARCH:    g_App.searchAnimOn = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_MUTEBADGE: g_App.mutedBadgeOn = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_CAPSBADGE: g_App.lockBadgesOn = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_FADEVID:   g_App.fadeVideoOn  = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_BTN_TINT0: g_App.tintPreset = 0; break;
+        case IDC_BTN_TINT1: g_App.tintPreset = 1; break;
+        case IDC_BTN_TINT2: g_App.tintPreset = 2; break;
+        case IDC_BTN_TINT3: g_App.tintPreset = 3; break;
+        case IDC_BTN_TINT4: g_App.tintPreset = 4; break;
+        case IDC_CHK_REFRACT:   g_App.refractionOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_BREATHE:   g_App.breatheOn       = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_RIPPLE:    g_App.rippleOn        = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_SEARCH:    g_App.searchAnimOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_TRAIL:     g_App.trailOn         = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_TYPING:    g_App.autoHideTyping  = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_MUTEBADGE: g_App.mutedBadgeOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_CAPSBADGE: g_App.lockBadgesOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_SHORTCUTS: g_App.shortcutToastOn = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_FADEVID:   g_App.fadeVideoOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_SPOTLIGHT: g_App.spotlightOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
         case IDC_CHK_HIDESYS:
             g_App.hideSysCur = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED);
             if (g_App.hideSysCur) HideSystemCursors();
             else RestoreSystemCursors();
             break;
-        case IDC_CHK_STARTUP:
-            SetStartupEnabled(IsDlgButtonChecked(hwnd, id) == BST_CHECKED);
-            break;
-        case IDC_BTN_EXPORT: ExportStaticCursors(); return 0;
-        case IDC_BTN_MUTE:   ToggleMicMute();       return 0;
+        case IDC_CHK_STARTUP: SetStartupEnabled(IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_BTN_EXPORT:  ExportStaticCursors(); return 0;
+        case IDC_BTN_MUTE:    ToggleMicMute(); return 0;
         case IDC_BTN_EXIT:
             g_App.running = false;
             DestroyWindow(g_App.hwnd);
@@ -1317,7 +1501,7 @@ static void OpenSettingsWindow()
         g_App.settingsHwnd = CreateWindowExW(
             0, cls, L"GlassCursor Settings",
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-            CW_USEDEFAULT, CW_USEDEFAULT, 396, 515,
+            CW_USEDEFAULT, CW_USEDEFAULT, 420, 650,
             nullptr, nullptr, hInst, nullptr);
 
         BOOL dark = TRUE;
@@ -1332,39 +1516,49 @@ static void OpenSettingsWindow()
             return cw;
         };
 
-        mk(L"STATIC", L"Material", 0, 20, 16, 200, 20, -1, g_App.boldFont);
-        mk(L"BUTTON", L"Glass", BS_PUSHBUTTON, 20, 40, 80, 32, IDC_BTN_GLASS, g_App.uiFont);
-        mk(L"BUTTON", L"Metal", BS_PUSHBUTTON, 108, 40, 80, 32, IDC_BTN_METAL, g_App.uiFont);
-        mk(L"BUTTON", L"Ink",   BS_PUSHBUTTON, 196, 40, 80, 32, IDC_BTN_INK,   g_App.uiFont);
-        mk(L"BUTTON", L"Clay",  BS_PUSHBUTTON, 284, 40, 80, 32, IDC_BTN_CLAY,  g_App.uiFont);
+        mk(L"STATIC", L"", SS_OWNERDRAW, 20, 14, 364, 92, IDC_PREVIEW, nullptr);
 
-        mk(L"STATIC", L"Size: 100%", 0, 20, 86, 200, 18, IDC_LBL_SIZE, g_App.uiFont);
-        HWND sSize = mk(TRACKBAR_CLASSW, L"", TBS_AUTOTICKS | TBS_HORZ, 20, 104, 344, 28, IDC_SLD_SIZE, nullptr);
+        mk(L"STATIC", L"Material", 0, 20, 114, 200, 18, -1, g_App.boldFont);
+        mk(L"BUTTON", L"Glass", BS_PUSHBUTTON, 20,  136, 85, 30, IDC_BTN_GLASS, g_App.uiFont);
+        mk(L"BUTTON", L"Metal", BS_PUSHBUTTON, 113, 136, 85, 30, IDC_BTN_METAL, g_App.uiFont);
+        mk(L"BUTTON", L"Ink",   BS_PUSHBUTTON, 206, 136, 85, 30, IDC_BTN_INK,   g_App.uiFont);
+        mk(L"BUTTON", L"Clay",  BS_PUSHBUTTON, 299, 136, 85, 30, IDC_BTN_CLAY,  g_App.uiFont);
+
+        mk(L"STATIC", L"Tint Preset", 0, 20, 174, 200, 18, -1, g_App.boldFont);
+        for (int i = 0; i < 5; ++i)
+            mk(L"BUTTON", kTintPresets[i].name, BS_PUSHBUTTON, 20 + i * 74, 194, 68, 26, IDC_BTN_TINT0 + i, g_App.uiFont);
+
+        mk(L"STATIC", L"Size: 100%", 0, 20, 228, 200, 18, IDC_LBL_SIZE, g_App.uiFont);
+        HWND sSize = mk(TRACKBAR_CLASSW, L"", TBS_AUTOTICKS | TBS_HORZ, 20, 246, 364, 26, IDC_SLD_SIZE, nullptr);
         SendMessageW(sSize, TBM_SETRANGE, TRUE, MAKELPARAM(40, 200));
         SendMessageW(sSize, TBM_SETTICFREQ, 20, 0);
 
-        mk(L"STATIC", L"Refraction: 40%", 0, 20, 136, 200, 18, IDC_LBL_REFRACT, g_App.uiFont);
-        HWND sRef = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 154, 344, 26, IDC_SLD_REFRACT, nullptr);
+        mk(L"STATIC", L"Refraction: 40%", 0, 20, 276, 200, 18, IDC_LBL_REFRACT, g_App.uiFont);
+        HWND sRef = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 294, 364, 24, IDC_SLD_REFRACT, nullptr);
         SendMessageW(sRef, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
 
-        mk(L"STATIC", L"Frosted blur: 0%", 0, 20, 184, 200, 18, IDC_LBL_BLUR, g_App.uiFont);
-        HWND sBlur = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 202, 344, 26, IDC_SLD_BLUR, nullptr);
+        mk(L"STATIC", L"Frosted blur: 0%", 0, 20, 322, 200, 18, IDC_LBL_BLUR, g_App.uiFont);
+        HWND sBlur = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 340, 364, 24, IDC_SLD_BLUR, nullptr);
         SendMessageW(sBlur, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
 
-        int y = 240;
-        mk(L"BUTTON", L"Bend what is behind (Glass)",   BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_REFRACT,   g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"Breathe when still",            BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_BREATHE,   g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"Click squish && ripple",        BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_RIPPLE,    g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"Search/loading ring (when busy)", BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_SEARCH,    g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"Muted badge (mic status)",      BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_MUTEBADGE, g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"CAPS / NUM lock badges",        BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_CAPSBADGE, g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"Fade during fullscreen videos", BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_FADEVID,   g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"Hide system cursor",            BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_HIDESYS,   g_App.uiFont); y += 24;
-        mk(L"BUTTON", L"Start with Windows",            BS_AUTOCHECKBOX, 22, y, 320, 22, IDC_CHK_STARTUP,   g_App.uiFont);
+        int y = 372;
+        mk(L"BUTTON", L"Bend what is behind (Glass)",       BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_REFRACT,   g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Breathe when still",                BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_BREATHE,   g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Click squish && ripple",            BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_RIPPLE,    g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Search/loading ring (when busy)",   BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_SEARCH,    g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Motion trail glow",                 BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_TRAIL,     g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Auto-hide while typing",            BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_TYPING,    g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Muted badge (brief toast)",         BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_MUTEBADGE, g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"CAPS / NUM badges (brief toast)",   BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_CAPSBADGE, g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Ctrl+C / V / Z shortcut toasts",    BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_SHORTCUTS, g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Fade during fullscreen videos",     BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_FADEVID,   g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Spotlight mode (Ctrl+Alt+L)",       BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_SPOTLIGHT, g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Hide system cursor (Ctrl+Alt+H)",   BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_HIDESYS,   g_App.uiFont); y += 22;
+        mk(L"BUTTON", L"Start with Windows",                BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_STARTUP,   g_App.uiFont);
 
-        mk(L"BUTTON", L"Export .cur",  BS_PUSHBUTTON, 20, 434, 110, 30, IDC_BTN_EXPORT, g_App.uiFont);
-        mk(L"BUTTON", L"Toggle Mute",  BS_PUSHBUTTON, 138, 434, 110, 30, IDC_BTN_MUTE,  g_App.uiFont);
-        mk(L"BUTTON", L"Exit",         BS_PUSHBUTTON, 256, 434, 108, 30, IDC_BTN_EXIT,  g_App.uiFont);
+        mk(L"BUTTON", L"Export .cur", BS_PUSHBUTTON, 20,  572, 114, 30, IDC_BTN_EXPORT, g_App.uiFont);
+        mk(L"BUTTON", L"Toggle Mute", BS_PUSHBUTTON, 145, 572, 114, 30, IDC_BTN_MUTE,   g_App.uiFont);
+        mk(L"BUTTON", L"Exit",        BS_PUSHBUTTON, 270, 572, 114, 30, IDC_BTN_EXIT,   g_App.uiFont);
     }
 
     SyncSettingsUI();
@@ -1375,7 +1569,7 @@ static void OpenSettingsWindow()
 }
 
 // ---------------------------------------------------------------------------
-// Tray Icon & Context Menu
+// Tray Icon & Menu
 // ---------------------------------------------------------------------------
 static void ShowTrayMenu()
 {
@@ -1399,45 +1593,35 @@ static void ShowTrayMenu()
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sizeMenu), L"Size");
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | (g_App.refractionOn ? MF_CHECKED : 0), IDM_TOGGLE_REFRACT,   L"Bend what is behind");
-    AppendMenuW(menu, MF_STRING | (g_App.breatheOn ? MF_CHECKED : 0),    IDM_TOGGLE_BREATHE,   L"Breathe when still");
-    AppendMenuW(menu, MF_STRING | (g_App.rippleOn ? MF_CHECKED : 0),     IDM_TOGGLE_RIPPLE,    L"Click squish & ripple");
-    AppendMenuW(menu, MF_STRING | (g_App.searchAnimOn ? MF_CHECKED : 0), IDM_TOGGLE_SEARCH,    L"Search/loading ring (when busy)");
-    AppendMenuW(menu, MF_STRING | (g_App.mutedBadgeOn ? MF_CHECKED : 0), IDM_TOGGLE_BADGE,     L"Muted badge (mic status)");
-    AppendMenuW(menu, MF_STRING | (g_App.lockBadgesOn ? MF_CHECKED : 0), IDM_TOGGLE_CAPSBADGE, L"CAPS / NUM badges");
-    AppendMenuW(menu, MF_STRING | (g_App.fadeVideoOn ? MF_CHECKED : 0),  IDM_TOGGLE_FADEVID,   L"Fade during videos");
-    AppendMenuW(menu, MF_STRING | (g_App.hideSysCur ? MF_CHECKED : 0),   IDM_TOGGLE_HIDESYS,   L"Hide system cursor");
-    AppendMenuW(menu, MF_STRING | (IsStartupEnabled() ? MF_CHECKED : 0), IDM_TOGGLE_STARTUP,   L"Start with Windows");
+    AppendMenuW(menu, MF_STRING | (g_App.trailOn ? MF_CHECKED : 0),        IDM_TOGGLE_TRAIL,     L"Motion trail glow");
+    AppendMenuW(menu, MF_STRING | (g_App.autoHideTyping ? MF_CHECKED : 0), IDM_TOGGLE_TYPING,    L"Auto-hide while typing");
+    AppendMenuW(menu, MF_STRING | (g_App.spotlightOn ? MF_CHECKED : 0),    IDM_TOGGLE_SPOTLIGHT, L"Spotlight mode (Ctrl+Alt+L)");
+    AppendMenuW(menu, MF_STRING | (g_App.hideSysCur ? MF_CHECKED : 0),     IDM_TOGGLE_HIDESYS,   L"Hide system cursor (Ctrl+Alt+H)");
+    AppendMenuW(menu, MF_STRING | (IsStartupEnabled() ? MF_CHECKED : 0),   IDM_TOGGLE_STARTUP,   L"Start with Windows");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, IDM_TOGGLE_MIC,  L"Toggle Mic Mute (Ctrl+Alt+M)");
     AppendMenuW(menu, MF_STRING, IDM_EXPORT_CURS, L"Export static .cur files...");
     AppendMenuW(menu, MF_STRING, IDM_EXIT,        L"Exit (restore cursor)");
 
     POINT pt{};
     GetCursorPos(&pt);
     SetForegroundWindow(g_App.hwnd);
-    g_App.isInModalLoop = true;
     TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, g_App.hwnd, nullptr);
-    g_App.isInModalLoop = false;
     DestroyMenu(menu);
 }
 
 static void AddTrayIcon()
 {
-    g_App.nid.cbSize           = sizeof(g_App.nid);
-    g_App.nid.hWnd             = g_App.hwnd;
-    g_App.nid.uID              = kTrayIconId;
-    g_App.nid.uFlags           = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    g_App.nid.cbSize = sizeof(g_App.nid);
+    g_App.nid.hWnd = g_App.hwnd;
+    g_App.nid.uID = kTrayIconId;
+    g_App.nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_App.nid.uCallbackMessage = kTrayMsg;
-    g_App.nid.hIcon            = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kAppIconRes));
-    wcscpy_s(g_App.nid.szTip, L"GlassCursor — click for settings");
+    g_App.nid.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kAppIconRes));
+    wcscpy_s(g_App.nid.szTip, L"GlassCursor v7 — click for settings");
     Shell_NotifyIconW(NIM_ADD, &g_App.nid);
 }
 
-static void RemoveTrayIcon()
-{
-    Shell_NotifyIconW(NIM_DELETE, &g_App.nid);
-}
+static void RemoveTrayIcon() { Shell_NotifyIconW(NIM_DELETE, &g_App.nid); }
 
 // ---------------------------------------------------------------------------
 // Overlay Window Proc
@@ -1460,10 +1644,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
 
     case kTrayMsg:
-        if (lp == WM_LBUTTONDBLCLK)
-            OpenSettingsWindow();
-        else if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU || lp == WM_LBUTTONUP)
-            ShowTrayMenu();
+        if (lp == WM_LBUTTONDBLCLK) OpenSettingsWindow();
+        else if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU || lp == WM_LBUTTONUP) ShowTrayMenu();
         return 0;
 
     case WM_COMMAND:
@@ -1479,25 +1661,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case IDM_SIZE_100:         g_App.userScale = 1.00f; break;
         case IDM_SIZE_125:         g_App.userScale = 1.25f; break;
         case IDM_SIZE_150:         g_App.userScale = 1.50f; break;
-        case IDM_TOGGLE_REFRACT:   g_App.refractionOn = !g_App.refractionOn; break;
-        case IDM_TOGGLE_BREATHE:   g_App.breatheOn    = !g_App.breatheOn;    break;
-        case IDM_TOGGLE_RIPPLE:    g_App.rippleOn     = !g_App.rippleOn;     break;
-        case IDM_TOGGLE_SEARCH:    g_App.searchAnimOn = !g_App.searchAnimOn; break;
-        case IDM_TOGGLE_BADGE:     g_App.mutedBadgeOn = !g_App.mutedBadgeOn; break;
-        case IDM_TOGGLE_CAPSBADGE: g_App.lockBadgesOn = !g_App.lockBadgesOn; break;
-        case IDM_TOGGLE_FADEVID:   g_App.fadeVideoOn  = !g_App.fadeVideoOn;  break;
+        case IDM_TOGGLE_TRAIL:     g_App.trailOn        = !g_App.trailOn; break;
+        case IDM_TOGGLE_TYPING:    g_App.autoHideTyping = !g_App.autoHideTyping; break;
+        case IDM_TOGGLE_SPOTLIGHT: g_App.spotlightOn    = !g_App.spotlightOn; break;
         case IDM_TOGGLE_HIDESYS:
             g_App.hideSysCur = !g_App.hideSysCur;
             if (g_App.hideSysCur) HideSystemCursors();
             else RestoreSystemCursors();
             break;
-        case IDM_TOGGLE_STARTUP:   SetStartupEnabled(!IsStartupEnabled()); break;
-        case IDM_TOGGLE_MIC:       ToggleMicMute(); return 0;
-        case IDM_EXPORT_CURS:      ExportStaticCursors(); return 0;
-        case IDM_EXIT:
-            g_App.running = false;
-            DestroyWindow(hwnd);
-            return 0;
+        case IDM_TOGGLE_STARTUP: SetStartupEnabled(!IsStartupEnabled()); break;
+        case IDM_EXPORT_CURS:    ExportStaticCursors(); return 0;
+        case IDM_EXIT:           g_App.running = false; DestroyWindow(hwnd); return 0;
         }
         SaveSettings();
         SyncSettingsUI();
@@ -1506,35 +1680,27 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_HOTKEY:
         switch (static_cast<int>(wp))
         {
-        case HK_GLASS:    g_App.material = 0; break;
-        case HK_METAL:    g_App.material = 1; break;
-        case HK_INK:      g_App.material = 2; break;
-        case HK_CLAY:     g_App.material = 3; break;
-        case HK_SEARCH:   g_App.searchAnimOn = !g_App.searchAnimOn; break;
-        case HK_MUTE:     ToggleMicMute(); return 0;
-        case HK_SETTINGS: OpenSettingsWindow(); return 0;
+        case HK_GLASS:     g_App.material = 0; break;
+        case HK_METAL:     g_App.material = 1; break;
+        case HK_INK:       g_App.material = 2; break;
+        case HK_CLAY:      g_App.material = 3; break;
+        case HK_SEARCH:    g_App.searchAnimOn = !g_App.searchAnimOn; break;
+        case HK_MUTE:      ToggleMicMute(); return 0;
+        case HK_SETTINGS:  OpenSettingsWindow(); return 0;
+        case HK_SPOTLIGHT: g_App.spotlightOn = !g_App.spotlightOn; break;
         case HK_HIDESYS:
             g_App.hideSysCur = !g_App.hideSysCur;
             if (g_App.hideSysCur) HideSystemCursors();
             else RestoreSystemCursors();
             break;
-        case HK_QUIT:
-            g_App.running = false;
-            DestroyWindow(hwnd);
-            return 0;
+        case HK_QUIT: g_App.running = false; DestroyWindow(hwnd); return 0;
         }
         SaveSettings();
         SyncSettingsUI();
         return 0;
 
-    case WM_QUERYENDSESSION:
-        RestoreSystemCursors();
-        return TRUE;
-
-    case WM_ENDSESSION:
-        RestoreSystemCursors();
-        return 0;
-
+    case WM_QUERYENDSESSION: RestoreSystemCursors(); return TRUE;
+    case WM_ENDSESSION:      RestoreSystemCursors(); return 0;
     case WM_DESTROY:
         SaveSettings();
         RestoreSystemCursors();
@@ -1550,13 +1716,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 // ---------------------------------------------------------------------------
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 {
-    // Single-instance mutex so two copies never fight over the system cursor
     HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\GlassCursorSingleInstanceMutex");
-    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS)
-    {
-        CloseHandle(mutex);
-        return 0;
-    }
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(mutex); return 0; }
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -1568,6 +1729,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     LoadSettings();
 
     g_App.darkBrush = CreateSolidBrush(RGB(24, 27, 35));
+    g_App.cardBrush = CreateSolidBrush(RGB(34, 38, 49));
     g_App.uiFont    = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
@@ -1575,26 +1737,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
 
-    const wchar_t* clsName = L"GlassCursorOverlayClass";
     WNDCLASSEXW wc{};
-    wc.cbSize        = sizeof(wc);
-    wc.lpfnWndProc   = WndProc;
-    wc.hInstance     = hInst;
-    wc.hIcon         = LoadIconW(hInst, MAKEINTRESOURCEW(kAppIconRes));
-    wc.hIconSm       = LoadIconW(hInst, MAKEINTRESOURCEW(kAppIconRes));
-    wc.lpszClassName = clsName;
-    if (!RegisterClassExW(&wc))
-        return 1;
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = hInst;
+    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(kAppIconRes));
+    wc.hIconSm = LoadIconW(hInst, MAKEINTRESOURCEW(kAppIconRes));
+    wc.lpszClassName = L"GlassCursorOverlayClass";
+    if (!RegisterClassExW(&wc)) return 1;
 
     DWORD exStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_LAYERED |
                     WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 
-    g_App.hwnd = CreateWindowExW(
-        exStyle, clsName, L"GlassCursor", WS_POPUP,
-        0, 0, kOverlayW, kOverlayH,
-        nullptr, nullptr, hInst, nullptr);
-    if (!g_App.hwnd)
-        return 1;
+    g_App.hwnd = CreateWindowExW(exStyle, L"GlassCursorOverlayClass", L"GlassCursor", WS_POPUP,
+                                 0, 0, kOverlayW, kOverlayH, nullptr, nullptr, hInst, nullptr);
+    if (!g_App.hwnd) return 1;
 
     SetWindowDisplayAffinity(g_App.hwnd, WDA_EXCLUDEFROMCAPTURE);
 
@@ -1609,45 +1766,43 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     InitDesktopDuplicationForPoint(initPt);
     InitMicEndpoint();
 
-    RegisterHotKey(g_App.hwnd, HK_GLASS,    MOD_CONTROL | MOD_ALT, '1');
-    RegisterHotKey(g_App.hwnd, HK_METAL,    MOD_CONTROL | MOD_ALT, '2');
-    RegisterHotKey(g_App.hwnd, HK_INK,      MOD_CONTROL | MOD_ALT, '3');
-    RegisterHotKey(g_App.hwnd, HK_CLAY,     MOD_CONTROL | MOD_ALT, '4');
-    RegisterHotKey(g_App.hwnd, HK_SEARCH,   MOD_CONTROL | MOD_ALT, 'S');
-    RegisterHotKey(g_App.hwnd, HK_MUTE,     MOD_CONTROL | MOD_ALT, 'M');
-    RegisterHotKey(g_App.hwnd, HK_SETTINGS, MOD_CONTROL | MOD_ALT, VK_OEM_COMMA);
-    RegisterHotKey(g_App.hwnd, HK_HIDESYS,  MOD_CONTROL | MOD_ALT, 'H');
-    RegisterHotKey(g_App.hwnd, HK_QUIT,     MOD_CONTROL | MOD_ALT, 'Q');
+    g_App.kbHook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, hInst, 0);
+
+    RegisterHotKey(g_App.hwnd, HK_GLASS,     MOD_CONTROL | MOD_ALT, '1');
+    RegisterHotKey(g_App.hwnd, HK_METAL,     MOD_CONTROL | MOD_ALT, '2');
+    RegisterHotKey(g_App.hwnd, HK_INK,       MOD_CONTROL | MOD_ALT, '3');
+    RegisterHotKey(g_App.hwnd, HK_CLAY,      MOD_CONTROL | MOD_ALT, '4');
+    RegisterHotKey(g_App.hwnd, HK_SEARCH,    MOD_CONTROL | MOD_ALT, 'S');
+    RegisterHotKey(g_App.hwnd, HK_MUTE,      MOD_CONTROL | MOD_ALT, 'M');
+    RegisterHotKey(g_App.hwnd, HK_SETTINGS,  MOD_CONTROL | MOD_ALT, VK_OEM_COMMA);
+    RegisterHotKey(g_App.hwnd, HK_HIDESYS,   MOD_CONTROL | MOD_ALT, 'H');
+    RegisterHotKey(g_App.hwnd, HK_SPOTLIGHT, MOD_CONTROL | MOD_ALT, 'L');
+    RegisterHotKey(g_App.hwnd, HK_QUIT,      MOD_CONTROL | MOD_ALT, 'Q');
 
     AddTrayIcon();
     ShowWindow(g_App.hwnd, SW_SHOWNOACTIVATE);
 
     g_App.lastCursor   = initPt;
     g_App.lastMoveTime = NowSeconds();
+    for (int i = 0; i < kTrailCount; ++i) g_App.trailPts[i] = initPt;
     SnapshotSystemCursorHandles();
 
-    if (g_App.hideSysCur)
-        HideSystemCursors();
+    if (g_App.hideSysCur) HideSystemCursors();
 
     double prevTime = NowSeconds();
     g_App.lastTickTime = prevTime;
-    // Keep rendering smoothly even during modal drags/resizes/sliders
     SetTimer(g_App.hwnd, kModalTimerId, 16, nullptr);
+
     MSG msg{};
     while (g_App.running)
     {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
         {
-            if (msg.message == WM_QUIT)
-            {
-                g_App.running = false;
-                break;
-            }
+            if (msg.message == WM_QUIT) { g_App.running = false; break; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        if (!g_App.running)
-            break;
+        if (!g_App.running) break;
 
         double now = NowSeconds();
         float dt = static_cast<float>(std::clamp(now - prevTime, 0.001, 0.1));
@@ -1658,24 +1813,16 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
         GetCursorPos(&cursor);
         bool isActive = true;
         RenderFrame(now, dt, cursor, isActive);
-
-        // Adaptive low-idle pacing (saves CPU/GPU when resting)
-        if (!isActive)
-            Sleep(45);
+        if (!isActive) Sleep(40);
     }
 
     KillTimer(g_App.hwnd, kModalTimerId);
+    if (g_App.kbHook) UnhookWindowsHookEx(g_App.kbHook);
     RestoreSystemCursors();
-    UnregisterHotKey(g_App.hwnd, HK_GLASS);
-    UnregisterHotKey(g_App.hwnd, HK_METAL);
-    UnregisterHotKey(g_App.hwnd, HK_INK);
-    UnregisterHotKey(g_App.hwnd, HK_CLAY);
-    UnregisterHotKey(g_App.hwnd, HK_SEARCH);
-    UnregisterHotKey(g_App.hwnd, HK_MUTE);
-    UnregisterHotKey(g_App.hwnd, HK_SETTINGS);
-    UnregisterHotKey(g_App.hwnd, HK_HIDESYS);
-    UnregisterHotKey(g_App.hwnd, HK_QUIT);
+    for (int id = HK_GLASS; id <= HK_QUIT; ++id) UnregisterHotKey(g_App.hwnd, id);
+    if (g_App.spotlightHwnd) DestroyWindow(g_App.spotlightHwnd);
     if (g_App.darkBrush) DeleteObject(g_App.darkBrush);
+    if (g_App.cardBrush) DeleteObject(g_App.cardBrush);
     if (g_App.uiFont)    DeleteObject(g_App.uiFont);
     if (g_App.boldFont)  DeleteObject(g_App.boldFont);
     CoUninitialize();

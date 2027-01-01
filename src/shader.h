@@ -1,38 +1,40 @@
 #pragma once
 
-// Embedded HLSL shader for GlassCursor v3:
+// Embedded HLSL shader for GlassCursor v7:
 // - 4 materials: 0=Glass, 1=Metal, 2=Ink, 3=Clay
-// - 10 shapes:   0=Arrow, 1=Hand, 2=I-Beam, 3=Search/Busy,
-//                4=ResizeWE, 5=ResizeNS, 6=ResizeNWSE, 7=ResizeNESW,
-//                8=Crosshair, 9=Move/All
+// - 10 shapes with smooth SDF morphing (g_PrevShape -> g_Shape)
+// - Custom tint color presets (Clear Ice, Smoke, Rose Quartz, Emerald, Amber Gold)
+// - GPU fading comet motion trail (last 5 cursor positions)
 // - Real-time refraction + adjustable frosted Liquid Glass blur
 // - Click squish & expanding glass ripple ring
-// - Optional orbiting search/loading glow ring
-// - Optional floating contextual badge texture (t1)
-// - Smooth global opacity for "Fade during videos"
+// - Search/loading ring (only when busy)
+// - Contextual toast badges (t1: Muted, CAPS, NUM, Copied, Pasted, Undone)
 static const char* g_CursorHLSL = R"HLSL(
 cbuffer Constants : register(b0)
 {
-    float2 g_WindowSize;      // Overlay window size in pixels
-    float2 g_HotspotUV;       // Cursor tip position inside overlay (0..1)
-    float  g_Scale;           // Cursor scale factor (includes breathe + click squish)
-    float  g_Time;            // Elapsed seconds
-    float2 g_Tilt;            // (x=horizontal tilt, y=vertical lean)
-    int    g_Material;        // 0=Glass, 1=Metal, 2=Ink, 3=Clay
-    int    g_RefractionOn;    // 1 = bend captured desktop behind cursor
-    float  g_RefractStrength; // Refraction intensity
-    float  g_FrostedBlur;     // 0=crystal clear, 1=frosted glass blur
-    float2 g_BgOriginUV;      // Top-left UV of overlay in desktop capture texture
-    float2 g_BgSizeUV;        // Size UV of overlay in desktop capture texture
-    int    g_Shape;           // 0..9
-    int    g_SearchAnim;      // 1 = draw animated search/loading ring
-    float  g_Opacity;         // 0..1 global fade (for Fade during videos)
-    float  g_ClickRipple;     // 0..1 progress of click ripple (0 = inactive)
-    int    g_ShowBadge;       // 1 = composite badge texture (t1)
-    float  g_Pad0;
-    float2 g_BadgeOriginUV;   // Top-left UV of badge in overlay
-    float2 g_BadgeSizeUV;     // Size UV of badge in overlay
-    float2 g_Pad1;
+    float2 g_WindowSize;
+    float2 g_HotspotUV;
+    float  g_Scale;
+    float  g_Time;
+    float2 g_Tilt;
+    int    g_Material;
+    int    g_RefractionOn;
+    float  g_RefractStrength;
+    float  g_FrostedBlur;
+    float2 g_BgOriginUV;
+    float2 g_BgSizeUV;
+    int    g_Shape;
+    int    g_PrevShape;
+    float  g_ShapeMorph;      // 0..1 blend from PrevShape -> Shape
+    int    g_SearchAnim;
+    float  g_Opacity;
+    float  g_ClickRipple;
+    int    g_ShowBadge;
+    int    g_TrailOn;
+    float2 g_BadgeOriginUV;
+    float2 g_BadgeSizeUV;
+    float4 g_TintColor;       // rgb = tint multiplier, a = unused
+    float4 g_Trail[5];        // xy = offset in px relative to hotspot, z = intensity (0..1)
 };
 
 Texture2D    g_DesktopTex : register(t0);
@@ -93,7 +95,6 @@ float sdPolygon4(float2 p, float2 v[4])
     return s * sqrt(d);
 }
 
-// 0 = Rounded Dart Arrow (Glide silhouette)
 float sdfArrow(float2 p)
 {
     float2 poly[4];
@@ -104,7 +105,6 @@ float sdfArrow(float2 p)
     return sdPolygon4(p, poly) - 0.068;
 }
 
-// 1 = Rounded Pointer Hand
 float sdfHand(float2 p)
 {
     float dIndex = sdCapsule(p, float2(0.06, 0.08), float2(0.06, 0.44), 0.085);
@@ -119,7 +119,6 @@ float sdfHand(float2 p)
     return d;
 }
 
-// 2 = I-Beam
 float sdfIBeam(float2 p)
 {
     float stem = sdCapsule(p, float2(0.0, -0.34), float2(0.0, 0.34), 0.042);
@@ -128,7 +127,6 @@ float sdfIBeam(float2 p)
     return smin(smin(stem, top, 0.045), bot, 0.045);
 }
 
-// 3 = Magnifying-glass Search / Busy
 float sdfSearch(float2 p)
 {
     float2 orbit = float2(cos(g_Time * 2.8), sin(g_Time * 2.8)) * 0.04;
@@ -138,7 +136,6 @@ float sdfSearch(float2 p)
     return smin(ring, handle, 0.035);
 }
 
-// Helper for double-headed resize arrows centered at (0,0)
 float sdfDoubleArrow(float2 p)
 {
     float bar = sdCapsule(p, float2(-0.30, 0.0), float2(0.30, 0.0), 0.045);
@@ -155,7 +152,6 @@ float2 rot2(float2 p, float a)
     return float2(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
-// 8 = Crosshair
 float sdfCrosshair(float2 p)
 {
     float h = sdCapsule(p, float2(-0.34, 0.0), float2(0.34, 0.0), 0.036);
@@ -163,24 +159,33 @@ float sdfCrosshair(float2 p)
     return min(h, v);
 }
 
-// 9 = Move / All (4-way arrow)
 float sdfMoveAll(float2 p)
 {
     return min(sdfDoubleArrow(p), sdfDoubleArrow(rot2(p, 1.5707963)));
 }
 
+float evalShapeSDF(float2 p, int shapeId)
+{
+    if (shapeId == 1) return sdfHand(p);
+    if (shapeId == 2) return sdfIBeam(p);
+    if (shapeId == 3) return sdfSearch(p);
+    if (shapeId == 4) return sdfDoubleArrow(p);
+    if (shapeId == 5) return sdfDoubleArrow(rot2(p, 1.5707963));
+    if (shapeId == 6) return sdfDoubleArrow(rot2(p, -0.7853981));
+    if (shapeId == 7) return sdfDoubleArrow(rot2(p,  0.7853981));
+    if (shapeId == 8) return sdfCrosshair(p);
+    if (shapeId == 9) return sdfMoveAll(p);
+    return sdfArrow(p);
+}
+
+// Smooth shape morphing between g_PrevShape and g_Shape
 float cursorSDF(float2 p)
 {
-    if (g_Shape == 1) return sdfHand(p);
-    if (g_Shape == 2) return sdfIBeam(p);
-    if (g_Shape == 3) return sdfSearch(p);
-    if (g_Shape == 4) return sdfDoubleArrow(p);
-    if (g_Shape == 5) return sdfDoubleArrow(rot2(p, 1.5707963));
-    if (g_Shape == 6) return sdfDoubleArrow(rot2(p, -0.7853981));
-    if (g_Shape == 7) return sdfDoubleArrow(rot2(p,  0.7853981));
-    if (g_Shape == 8) return sdfCrosshair(p);
-    if (g_Shape == 9) return sdfMoveAll(p);
-    return sdfArrow(p);
+    float dNew = evalShapeSDF(p, g_Shape);
+    if (g_ShapeMorph >= 0.999 || g_PrevShape == g_Shape)
+        return dNew;
+    float dOld = evalShapeSDF(p, g_PrevShape);
+    return lerp(dOld, dNew, smoothstep(0.0, 1.0, g_ShapeMorph));
 }
 
 float2 calcNormal2D(float2 p)
@@ -192,7 +197,6 @@ float2 calcNormal2D(float2 p)
     return g / max(length(g), 1e-5);
 }
 
-// Sample desktop texture with optional 9-tap frosted glass blur
 float3 sampleDesktopChannel(float2 uv, float blurRadius)
 {
     if (blurRadius <= 0.0001)
@@ -216,9 +220,9 @@ float3 sampleDesktopChannel(float2 uv, float blurRadius)
 
 float4 PSMain(VSOut input) : SV_TARGET
 {
-    float2 local = (input.uv - g_HotspotUV) * g_WindowSize / (76.0 * max(g_Scale, 0.20));
+    float2 pxFromHotspot = (input.uv - g_HotspotUV) * g_WindowSize;
+    float2 local = pxFromHotspot / (76.0 * max(g_Scale, 0.20));
 
-    // Spring-smoothed tilt for directional cursors
     bool isCentered = (g_Shape == 2 || g_Shape >= 4);
     float tiltAngle = isCentered ? 0.0 : g_Tilt.x;
     float2 p = rot2(local, -tiltAngle);
@@ -228,6 +232,25 @@ float4 PSMain(VSOut input) : SV_TARGET
     float2 sp = isCentered ? p : (p + float2(0.02, 0.02));
     float d = cursorSDF(sp);
 
+    // Optional comet / motion trail glow
+    float3 trailRGB = g_TintColor.rgb * 0.85 + float3(0.15, 0.15, 0.18);
+    float  trailA   = 0.0;
+    if (g_TrailOn != 0)
+    {
+        [unroll]
+        for (int i = 0; i < 5; ++i)
+        {
+            float strength = g_Trail[i].z;
+            if (strength > 0.01)
+            {
+                float td = length(pxFromHotspot - g_Trail[i].xy);
+                float rad = lerp(18.0, 5.0, (float)i / 5.0) * max(g_Scale, 0.5);
+                float glow = exp(-td * td / max(rad * rad, 1.0)) * strength * (0.34 - i * 0.055);
+                trailA = max(trailA, glow);
+            }
+        }
+    }
+
     // Drop shadow
     float dShadow = cursorSDF(sp - float2(0.055, 0.075));
     float shadowAlpha = (1.0 - smoothstep(-0.02, 0.19, dShadow)) * 0.28;
@@ -235,8 +258,8 @@ float4 PSMain(VSOut input) : SV_TARGET
     float aa = max(fwidth(d), 0.004);
     float mask = 1.0 - smoothstep(-aa, aa, d);
 
-    // Click ripple expanding cleanly from exact hotspot (0,0)
-    float3 rippleRGB = float3(0.95, 0.98, 1.0);
+    // Click ripple
+    float3 rippleRGB = lerp(float3(0.95, 0.98, 1.0), g_TintColor.rgb, 0.45);
     float  rippleA   = 0.0;
     if (g_ClickRipple > 0.001 && g_ClickRipple < 0.999)
     {
@@ -245,11 +268,9 @@ float4 PSMain(VSOut input) : SV_TARGET
         float rw = lerp(0.055, 0.022, g_ClickRipple);
         float rband = 1.0 - smoothstep(0.0, rw, abs(rd - rr));
         rippleA = rband * (1.0 - g_ClickRipple) * (1.0 - g_ClickRipple) * 0.72;
-        if (g_Material == 3)
-            rippleRGB = float3(1.0, 0.72, 0.64);
     }
 
-    // Optional animated search / loading ring (only when Windows is actually busy/loading)
+    // Search/loading ring (only when Windows is actually busy/loading)
     float3 ringRGB = float3(0.0, 0.0, 0.0);
     float  ringA   = 0.0;
     if (g_SearchAnim != 0 && g_Shape == 3)
@@ -263,14 +284,15 @@ float4 PSMain(VSOut input) : SV_TARGET
         float arc = frac((ang - g_Time * 3.8) / 6.2831853);
         float trail = smoothstep(0.15, 0.92, arc);
         float glow = exp(-abs(dist - radius) * 14.0) * 0.35 * trail;
-        float3 accent = (g_Material == 3) ? float3(1.0, 0.65, 0.55) : float3(0.55, 0.82, 1.0);
+        float3 accent = lerp(float3(0.55, 0.82, 1.0), g_TintColor.rgb, 0.35);
         ringA = saturate((ringBand * trail * 0.88 + glow) * 0.95);
         ringRGB = lerp(accent, float3(1.0, 1.0, 1.0), 0.45 * trail);
     }
 
-    // Main cursor shading
+    // Cursor shading
     float3 curRGB = float3(0.0, 0.0, 0.0);
     float  curA   = 0.0;
+    float3 tint   = g_TintColor.rgb;
 
     if (mask > 0.001)
     {
@@ -306,7 +328,7 @@ float4 PSMain(VSOut input) : SV_TARGET
                 if (blurUV > 0.0005)
                 {
                     refracted = sampleDesktopChannel(baseBgUV - refractOffset, blurUV);
-                    refracted = lerp(refracted, float3(0.95, 0.97, 1.0), g_FrostedBlur * 0.16);
+                    refracted = lerp(refracted, tint, g_FrostedBlur * 0.22);
                 }
                 else
                 {
@@ -316,12 +338,11 @@ float4 PSMain(VSOut input) : SV_TARGET
                     refracted.b = g_DesktopTex.Sample(g_LinearSamp, saturate(baseBgUV - refractOffset * (1.0 - caScale))).b;
                 }
             }
-            float3 tint = float3(0.95, 0.98, 1.0);
             float rimGlow = smoothstep(0.45, 1.0, fresnel);
             float edgeBevel = smoothstep(0.0, 0.06, -d) * (1.0 - smoothstep(0.06, 0.14, -d));
-            curRGB = refracted * lerp(tint, float3(1.0, 1.0, 1.0), 0.18);
+            curRGB = refracted * lerp(tint, float3(1.0, 1.0, 1.0), 0.22);
             curRGB = lerp(curRGB, curRGB * 0.68, (1.0 - depth) * 0.35);
-            curRGB += float3(1.0, 1.0, 1.0) * (spec1 * 0.95 + spec2 * 0.25 + rimGlow * 0.55 + edgeBevel * 0.20 + shimmer * fresnel);
+            curRGB += lerp(float3(1.0, 1.0, 1.0), tint, 0.25) * (spec1 * 0.95 + spec2 * 0.25 + rimGlow * 0.55 + edgeBevel * 0.20 + shimmer * fresnel);
             curRGB = saturate(curRGB);
             alpha = g_RefractionOn != 0 ? 0.96 : (0.36 + 0.50 * fresnel + 0.35 * spec1);
         }
@@ -330,7 +351,7 @@ float4 PSMain(VSOut input) : SV_TARGET
             float3 R = reflect(-V, N);
             float env = saturate(0.5 - 0.5 * R.y) * 0.65 + 0.35 * saturate(R.x * 0.7 + 0.5);
             float band = smoothstep(-0.15, 0.15, sin(R.y * 6.0 + R.x * 2.0));
-            float3 baseMetal = lerp(float3(0.28, 0.30, 0.34), float3(0.92, 0.95, 0.99), saturate(env * 0.8 + band * 0.25));
+            float3 baseMetal = lerp(float3(0.28, 0.30, 0.34), float3(0.92, 0.95, 0.99), saturate(env * 0.8 + band * 0.25)) * lerp(float3(1.0, 1.0, 1.0), tint, 0.65);
             curRGB = saturate(baseMetal + float3(1.0, 1.0, 1.0) * (spec1 * 1.1 + spec2 * 0.35 + fresnel * 0.35));
             alpha = 1.0;
         }
@@ -338,13 +359,13 @@ float4 PSMain(VSOut input) : SV_TARGET
         {
             float3 inkBase = float3(0.08, 0.09, 0.11);
             float rimLine = 1.0 - smoothstep(0.015, 0.05, -d);
-            curRGB = lerp(inkBase + ndl * 0.08, float3(0.85, 0.88, 0.93), rimLine * 0.65);
+            curRGB = lerp(inkBase + ndl * 0.08, lerp(float3(0.85, 0.88, 0.93), tint, 0.55), rimLine * 0.68);
             curRGB = saturate(curRGB + float3(1.0, 1.0, 1.0) * (spec1 * 0.18 + fresnel * 0.12));
             alpha = 1.0;
         }
         else
         {
-            float3 clayColor = float3(0.94, 0.63, 0.56);
+            float3 clayColor = float3(0.94, 0.63, 0.56) * lerp(float3(1.0, 1.0, 1.0), tint, 0.6);
             float wrapDiff = saturate((dot(N, L1) + 0.45) / 1.45);
             float rimSoft = pow(fresnel, 1.8) * 0.16;
             curRGB = saturate(clayColor * (0.58 + 0.52 * wrapDiff) + float3(1.0, 0.88, 0.84) * (rimSoft + spec2 * 0.12));
@@ -354,9 +375,12 @@ float4 PSMain(VSOut input) : SV_TARGET
         curA = mask * saturate(alpha);
     }
 
-    // Premultiplied compositing: shadow -> ripple -> search ring -> cursor -> badge
-    float3 outRGB = float3(0.0, 0.0, 0.0);
-    float  outA   = shadowAlpha;
+    // Premultiplied compositing: trail -> shadow -> ripple -> search ring -> cursor -> badge
+    float3 outRGB = trailRGB * trailA;
+    float  outA   = trailA;
+
+    outRGB = outRGB * (1.0 - shadowAlpha);
+    outA   = shadowAlpha + outA * (1.0 - shadowAlpha);
 
     float3 ripPremul = rippleRGB * rippleA;
     outRGB = ripPremul + outRGB * (1.0 - rippleA);
