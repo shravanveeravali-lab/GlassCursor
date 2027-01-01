@@ -1,6 +1,13 @@
 # Changelog
 
-All notable changes to **GlassCursor** from `v1` through `v7`.
+All notable changes to **GlassCursor** from `v1` through `v8`.
+
+## v8 — MacBook-Style Shake to Spotlight & Windows 11 Settings UI
+- **Shake / Spin to Spotlight:** Rapidly rubbing, shaking, or spinning the cursor automatically activates the **Spotlight** cutout and swells the cursor slightly (like macOS “Shake mouse pointer to locate”), then smoothly turns off when you scroll away calmly.
+- **Windows 11 Settings–Style Window (`780 × 580`):** Complete Fluent dark redesign with a left sidebar (`Appearance`, `Motion & Effects`, `Badges & System`), active `#60CDFF` accent bar, grouped rounded cards, clean spacing, live preview card, and pinned sidebar action buttons.
+
+## v7.0.1 — Settings Layout & Click Fix
+- Rearranged checkboxes to eliminate overlapping controls and fixed Win32 button click capture.
 
 ## v7 — Morphing, Tints, Trail, Preview, Spotlight & Shortcuts
 - **Smooth Shape Morphing:** Blends smoothly between SDF cursor shapes (`Arrow`, `Hand`, `I-Beam`, `Search`, `Resize`, `Crosshair`, `Move`) instead of snapping instantly.

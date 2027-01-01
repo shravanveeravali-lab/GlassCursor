@@ -92,6 +92,9 @@ enum MenuId : UINT
 
 enum SettingsCtrlId : int
 {
+    IDC_NAV_APPEAR    = 2100,
+    IDC_NAV_MOTION    = 2101,
+    IDC_NAV_SYSTEM    = 2102,
     IDC_PREVIEW       = 2000,
     IDC_BTN_GLASS     = 2001,
     IDC_BTN_METAL     = 2002,
@@ -119,11 +122,16 @@ enum SettingsCtrlId : int
     IDC_CHK_SHORTCUTS = 2028,
     IDC_CHK_FADEVID   = 2029,
     IDC_CHK_SPOTLIGHT = 2033,
+    IDC_CHK_SHAKE     = 2036,
     IDC_CHK_HIDESYS   = 2034,
     IDC_CHK_STARTUP   = 2035,
     IDC_BTN_EXPORT    = 2040,
     IDC_BTN_MUTE      = 2041,
     IDC_BTN_EXIT      = 2042,
+    IDC_HDR_PAGE      = 2110,
+    IDC_SUB_PAGE      = 2111,
+    IDC_LBL_MAT       = 2112,
+    IDC_LBL_TINT      = 2113,
 };
 
 enum HotkeyId : int
@@ -199,9 +207,19 @@ struct AppState
     bool  lockBadgesOn    = true;
     bool  shortcutToastOn = true;  // Copied / Pasted / Undone
     bool  fadeVideoOn     = true;
-    bool  spotlightOn     = false;
-    bool  hideSysCur      = true;
-    float userScale       = 1.0f;
+    bool  spotlightOn      = false;
+    bool  shakeSpotlightOn = true;  // MacBook-style shake/spin to spotlight
+    bool  hideSysCur       = true;
+    float userScale        = 1.0f;
+    int   activeTab        = 0;     // 0=Appearance, 1=Motion, 2=Badges & System
+
+    // Shake/spin detector for auto-spotlight
+    float  shakeScore       = 0.0f;
+    float  lastDirX         = 0.0f;
+    float  lastDirY         = 0.0f;
+    double autoSpotUntil    = 0.0;
+    bool   autoSpotActive   = false;
+    float  shakeBoostScale  = 1.0f;
 
     bool sysCurHidden = false;
 
@@ -270,10 +288,12 @@ struct AppState
     ComPtr<IAudioEndpointVolume> micVolume;
 
     NOTIFYICONDATAW nid{};
-    HBRUSH darkBrush = nullptr;
-    HBRUSH cardBrush = nullptr;
-    HFONT  uiFont    = nullptr;
-    HFONT  boldFont  = nullptr;
+    HBRUSH darkBrush    = nullptr;
+    HBRUSH sidebarBrush = nullptr;
+    HBRUSH cardBrush    = nullptr;
+    HFONT  uiFont       = nullptr;
+    HFONT  boldFont     = nullptr;
+    HFONT  titleFont    = nullptr;
 };
 
 static AppState g_App;
@@ -353,6 +373,7 @@ static void SaveSettings()
     w(L"LockBadgesOn",    g_App.lockBadgesOn ? 1 : 0);
     w(L"ShortcutToastOn", g_App.shortcutToastOn ? 1 : 0);
     w(L"FadeVideoOn",     g_App.fadeVideoOn ? 1 : 0);
+    w(L"ShakeSpotlight",  g_App.shakeSpotlightOn ? 1 : 0);
     w(L"HideSysCur",      g_App.hideSysCur ? 1 : 0);
 }
 
@@ -376,8 +397,9 @@ static void LoadSettings()
     g_App.mutedBadgeOn    = r(L"MutedBadgeOn", 1) != 0;
     g_App.lockBadgesOn    = r(L"LockBadgesOn", 1) != 0;
     g_App.shortcutToastOn = r(L"ShortcutToastOn", 1) != 0;
-    g_App.fadeVideoOn     = r(L"FadeVideoOn", 1) != 0;
-    g_App.hideSysCur      = r(L"HideSysCur", 1) != 0;
+    g_App.fadeVideoOn      = r(L"FadeVideoOn", 1) != 0;
+    g_App.shakeSpotlightOn = r(L"ShakeSpotlight", 1) != 0;
+    g_App.hideSysCur       = r(L"HideSysCur", 1) != 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -486,7 +508,8 @@ static void SetStartupEnabled(bool enable)
 // ---------------------------------------------------------------------------
 static void UpdateSpotlight(POINT cursor)
 {
-    if (!g_App.spotlightOn)
+    bool showSpot = g_App.spotlightOn || g_App.autoSpotActive;
+    if (!showSpot)
     {
         if (g_App.spotlightHwnd)
             ShowWindow(g_App.spotlightHwnd, SW_HIDE);
@@ -1073,7 +1096,47 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
         g_App.lastCursor   = cursor;
         g_App.lastMoveTime = now;
         g_App.opacity      = 1.0f;
+
+        // MacBook-style shake / spin / rub detector to auto-trigger Spotlight
+        if (g_App.shakeSpotlightOn)
+        {
+            float dist = std::hypot(dx, dy);
+            if (dist > 6.0f)
+            {
+                bool flipX = (dx * g_App.lastDirX < -10.0f);
+                bool flipY = (dy * g_App.lastDirY < -10.0f);
+                if (flipX || flipY)
+                {
+                    g_App.shakeScore += std::min(1.6f, dist * 0.025f);
+                }
+                else
+                {
+                    // Calm straight scrolling away shortens auto-spotlight quickly
+                    if (g_App.autoSpotActive && dist > 14.0f)
+                        g_App.autoSpotUntil = std::min(g_App.autoSpotUntil, now + 0.45);
+                }
+                g_App.lastDirX = dx;
+                g_App.lastDirY = dy;
+            }
+        }
     }
+
+    // Decay shake energy smoothly
+    g_App.shakeScore = std::max(0.0f, g_App.shakeScore - dt * 2.1f);
+    if (g_App.shakeSpotlightOn && g_App.shakeScore >= 4.2f)
+    {
+        g_App.autoSpotActive = true;
+        g_App.autoSpotUntil  = now + 2.2;
+        g_App.shakeScore     = 2.8f; // Keep responsive while continuing to shake
+    }
+    if (g_App.autoSpotActive && now >= g_App.autoSpotUntil)
+    {
+        g_App.autoSpotActive = false;
+    }
+
+    // Subtle MacBook-style cursor swell while auto-spotlight is active
+    float targetBoost = g_App.autoSpotActive ? 1.28f : 1.0f;
+    g_App.shakeBoostScale += (targetBoost - g_App.shakeBoostScale) * std::min(1.0f, dt * 10.0f);
 
     // Trail history
     if (now - g_App.lastTrailSample >= 0.016)
@@ -1171,7 +1234,7 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
         c->windowSize[1]    = static_cast<float>(kOverlayH);
         c->hotspotUV[0]     = kHotspotX / static_cast<float>(kOverlayW);
         c->hotspotUV[1]     = kHotspotY / static_cast<float>(kOverlayH);
-        c->scale            = g_App.userScale * breathe * g_App.clickSquish;
+        c->scale            = g_App.userScale * breathe * g_App.clickSquish * g_App.shakeBoostScale;
         c->time             = static_cast<float>(now);
         c->tilt[0]          = g_App.smoothTiltX;
         c->tilt[1]          = g_App.smoothTiltY;
@@ -1322,36 +1385,100 @@ static void DrawPreviewBox(HDC hdc, const RECT& rc)
 }
 
 // ---------------------------------------------------------------------------
-// Settings Window
+// Modern Windows 11 Settings-Style Window (780 x 580)
 // ---------------------------------------------------------------------------
+static void ShowTabControls(HWND h, int tab)
+{
+    auto show = [&](int id, bool vis) {
+        HWND c = GetDlgItem(h, id);
+        if (c) ShowWindow(c, vis ? SW_SHOW : SW_HIDE);
+    };
+
+    // Page 0: Appearance
+    bool p0 = (tab == 0);
+    show(IDC_PREVIEW,     p0);
+    show(IDC_LBL_MAT,     p0);
+    show(IDC_BTN_GLASS,   p0);
+    show(IDC_BTN_METAL,   p0);
+    show(IDC_BTN_INK,     p0);
+    show(IDC_BTN_CLAY,    p0);
+    show(IDC_LBL_TINT,    p0);
+    for (int i = 0; i < 5; ++i) show(IDC_BTN_TINT0 + i, p0);
+    show(IDC_LBL_SIZE,    p0);
+    show(IDC_SLD_SIZE,    p0);
+    show(IDC_LBL_REFRACT, p0);
+    show(IDC_SLD_REFRACT, p0);
+    show(IDC_LBL_BLUR,    p0);
+    show(IDC_SLD_BLUR,    p0);
+
+    // Page 1: Motion & Effects
+    bool p1 = (tab == 1);
+    show(IDC_CHK_REFRACT,   p1);
+    show(IDC_CHK_BREATHE,   p1);
+    show(IDC_CHK_RIPPLE,    p1);
+    show(IDC_CHK_SEARCH,    p1);
+    show(IDC_CHK_TRAIL,     p1);
+    show(IDC_CHK_SHAKE,     p1);
+    show(IDC_CHK_SPOTLIGHT, p1);
+
+    // Page 2: Badges & System
+    bool p2 = (tab == 2);
+    show(IDC_CHK_MUTEBADGE, p2);
+    show(IDC_CHK_CAPSBADGE, p2);
+    show(IDC_CHK_SHORTCUTS, p2);
+    show(IDC_CHK_TYPING,    p2);
+    show(IDC_CHK_FADEVID,   p2);
+    show(IDC_CHK_HIDESYS,   p2);
+    show(IDC_CHK_STARTUP,   p2);
+
+    if (tab == 0)
+    {
+        SetDlgItemTextW(h, IDC_HDR_PAGE, L"Appearance");
+        SetDlgItemTextW(h, IDC_SUB_PAGE, L"Sculpt your cursor material, tint, size, and glass blur.");
+    }
+    else if (tab == 1)
+    {
+        SetDlgItemTextW(h, IDC_HDR_PAGE, L"Motion & Effects");
+        SetDlgItemTextW(h, IDC_SUB_PAGE, L"Shake or spin your cursor to trigger Spotlight like on MacBook.");
+    }
+    else
+    {
+        SetDlgItemTextW(h, IDC_HDR_PAGE, L"Badges & System");
+        SetDlgItemTextW(h, IDC_SUB_PAGE, L"Brief toast notifications, video fade, and Windows startup.");
+    }
+
+    InvalidateRect(h, nullptr, TRUE);
+}
+
 static void SyncSettingsUI()
 {
     if (!g_App.settingsHwnd) return;
     HWND h = g_App.settingsHwnd;
 
-    CheckDlgButton(h, IDC_CHK_REFRACT,   g_App.refractionOn    ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_BREATHE,   g_App.breatheOn       ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_RIPPLE,    g_App.rippleOn        ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_SEARCH,    g_App.searchAnimOn    ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_TRAIL,     g_App.trailOn         ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_TYPING,    g_App.autoHideTyping  ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_MUTEBADGE, g_App.mutedBadgeOn    ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_CAPSBADGE, g_App.lockBadgesOn    ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_SHORTCUTS, g_App.shortcutToastOn ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_FADEVID,   g_App.fadeVideoOn     ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_SPOTLIGHT, g_App.spotlightOn     ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_HIDESYS,   g_App.hideSysCur      ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(h, IDC_CHK_STARTUP,   IsStartupEnabled()    ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_REFRACT,   g_App.refractionOn     ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_BREATHE,   g_App.breatheOn        ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_RIPPLE,    g_App.rippleOn         ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_SEARCH,    g_App.searchAnimOn     ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_TRAIL,     g_App.trailOn          ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_SHAKE,     g_App.shakeSpotlightOn ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_TYPING,    g_App.autoHideTyping   ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_MUTEBADGE, g_App.mutedBadgeOn     ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_CAPSBADGE, g_App.lockBadgesOn     ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_SHORTCUTS, g_App.shortcutToastOn  ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_FADEVID,   g_App.fadeVideoOn      ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_SPOTLIGHT, g_App.spotlightOn      ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_HIDESYS,   g_App.hideSysCur       ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_CHK_STARTUP,   IsStartupEnabled()     ? BST_CHECKED : BST_UNCHECKED);
 
     int sizePct = static_cast<int>(std::lround(g_App.userScale * 100.0f));
     SendDlgItemMessageW(h, IDC_SLD_SIZE, TBM_SETPOS, TRUE, sizePct);
     wchar_t buf[64]{};
-    swprintf_s(buf, L"Size: %d%%", sizePct);
+    swprintf_s(buf, L"Cursor size: %d%%", sizePct);
     SetDlgItemTextW(h, IDC_LBL_SIZE, buf);
 
     int refPct = static_cast<int>(std::lround(g_App.refractStrength / 0.045f * 100.0f));
     SendDlgItemMessageW(h, IDC_SLD_REFRACT, TBM_SETPOS, TRUE, refPct);
-    swprintf_s(buf, L"Refraction: %d%%", refPct);
+    swprintf_s(buf, L"Glass refraction: %d%%", refPct);
     SetDlgItemTextW(h, IDC_LBL_REFRACT, buf);
 
     int blurPct = static_cast<int>(std::lround(g_App.frostedBlur * 100.0f));
@@ -1363,29 +1490,111 @@ static void SyncSettingsUI()
     for (int i = 0; i < 4; ++i)
     {
         wchar_t label[32]{};
-        swprintf_s(label, g_App.material == i ? L"[ %s ]" : L"%s", matNames[i]);
+        swprintf_s(label, g_App.material == i ? L"●  %s" : L"%s", matNames[i]);
         SetDlgItemTextW(h, IDC_BTN_GLASS + i, label);
     }
     for (int i = 0; i < 5; ++i)
     {
         wchar_t label[32]{};
-        swprintf_s(label, g_App.tintPreset == i ? L"[%s]" : L"%s", kTintPresets[i].name);
+        swprintf_s(label, g_App.tintPreset == i ? L"● %s" : L"%s", kTintPresets[i].name);
         SetDlgItemTextW(h, IDC_BTN_TINT0 + i, label);
     }
+    const wchar_t* navNames[3] = { L"Appearance", L"Motion && Effects", L"Badges && System" };
+    for (int i = 0; i < 3; ++i)
+    {
+        wchar_t label[40]{};
+        swprintf_s(label, g_App.activeTab == i ? L"▸  %s" : L"    %s", navNames[i]);
+        SetDlgItemTextW(h, IDC_NAV_APPEAR + i, label);
+    }
+    ShowTabControls(h, g_App.activeTab);
     InvalidateRect(GetDlgItem(h, IDC_PREVIEW), nullptr, FALSE);
+}
+
+static void DrawCardRect(HDC hdc, int l, int t, int r, int b)
+{
+    HPEN pen = CreatePen(PS_SOLID, 1, RGB(58, 65, 82));
+    HGDIOBJ oldPen = SelectObject(hdc, pen);
+    HGDIOBJ oldBr  = SelectObject(hdc, g_App.cardBrush);
+    RoundRect(hdc, l, t, r, b, 12, 12);
+    SelectObject(hdc, oldBr);
+    SelectObject(hdc, oldPen);
+    DeleteObject(pen);
 }
 
 static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg)
     {
+    case WM_PAINT:
+    {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+
+        // Main content background
+        FillRect(hdc, &rc, g_App.darkBrush);
+
+        // Left Windows 11-style navigation sidebar
+        RECT sideRc = { 0, 0, 212, rc.bottom };
+        FillRect(hdc, &sideRc, g_App.sidebarBrush);
+
+        // Subtle divider line
+        HPEN divPen = CreatePen(PS_SOLID, 1, RGB(46, 51, 64));
+        HGDIOBJ oldPen = SelectObject(hdc, divPen);
+        MoveToEx(hdc, 212, 0, nullptr);
+        LineTo(hdc, 212, rc.bottom);
+        SelectObject(hdc, oldPen);
+        DeleteObject(divPen);
+
+        // Fluent sky-blue active tab indicator pill
+        int indY = 82 + g_App.activeTab * 46;
+        HBRUSH accent = CreateSolidBrush(RGB(96, 205, 255));
+        RECT indRc = { 10, indY + 10, 14, indY + 30 };
+        FillRect(hdc, &indRc, accent);
+        DeleteObject(accent);
+
+        // Brand title in sidebar
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, RGB(242, 246, 255));
+        HGDIOBJ oldFont = SelectObject(hdc, g_App.boldFont);
+        RECT brandRc = { 24, 24, 200, 50 };
+        DrawTextW(hdc, L"GlassCursor  v8", -1, &brandRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(hdc, oldFont);
+
+        // Grouped rounded cards per page
+        if (g_App.activeTab == 0)
+        {
+            DrawCardRect(hdc, 236, 98, 756, 230);  // Live preview card
+            DrawCardRect(hdc, 236, 244, 756, 378); // Material + Tint card
+            DrawCardRect(hdc, 236, 392, 756, 558); // Sliders card
+        }
+        else
+        {
+            DrawCardRect(hdc, 236, 102, 756, 540); // Spacious options card
+        }
+
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLORBTN:
     {
         HDC hdc = reinterpret_cast<HDC>(wp);
+        HWND ctrl = reinterpret_cast<HWND>(lp);
+        int id = GetDlgCtrlID(ctrl);
         SetTextColor(hdc, RGB(236, 240, 248));
-        SetBkColor(hdc, RGB(24, 27, 35));
-        return reinterpret_cast<LRESULT>(g_App.darkBrush);
+        if (id == IDC_SUB_PAGE)
+            SetTextColor(hdc, RGB(158, 168, 188));
+
+        if (id == IDC_HDR_PAGE || id == IDC_SUB_PAGE)
+        {
+            SetBkColor(hdc, RGB(31, 35, 44));
+            return reinterpret_cast<LRESULT>(g_App.darkBrush);
+        }
+        SetBkColor(hdc, RGB(41, 46, 58));
+        return reinterpret_cast<LRESULT>(g_App.cardBrush);
     }
 
     case WM_DRAWITEM:
@@ -1408,13 +1617,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         if (id == IDC_SLD_SIZE)
         {
             g_App.userScale = std::clamp(pos, 40, 200) / 100.0f;
-            swprintf_s(buf, L"Size: %d%%", pos);
+            swprintf_s(buf, L"Cursor size: %d%%", pos);
             SetDlgItemTextW(hwnd, IDC_LBL_SIZE, buf);
         }
         else if (id == IDC_SLD_REFRACT)
         {
             g_App.refractStrength = std::clamp(pos, 0, 100) / 100.0f * 0.045f;
-            swprintf_s(buf, L"Refraction: %d%%", pos);
+            swprintf_s(buf, L"Glass refraction: %d%%", pos);
             SetDlgItemTextW(hwnd, IDC_LBL_REFRACT, buf);
         }
         else if (id == IDC_SLD_BLUR)
@@ -1435,26 +1644,30 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         int id = LOWORD(wp);
         switch (id)
         {
-        case IDC_BTN_GLASS: g_App.material = 0; break;
-        case IDC_BTN_METAL: g_App.material = 1; break;
-        case IDC_BTN_INK:   g_App.material = 2; break;
-        case IDC_BTN_CLAY:  g_App.material = 3; break;
-        case IDC_BTN_TINT0: g_App.tintPreset = 0; break;
-        case IDC_BTN_TINT1: g_App.tintPreset = 1; break;
-        case IDC_BTN_TINT2: g_App.tintPreset = 2; break;
-        case IDC_BTN_TINT3: g_App.tintPreset = 3; break;
-        case IDC_BTN_TINT4: g_App.tintPreset = 4; break;
-        case IDC_CHK_REFRACT:   g_App.refractionOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_BREATHE:   g_App.breatheOn       = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_RIPPLE:    g_App.rippleOn        = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_SEARCH:    g_App.searchAnimOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_TRAIL:     g_App.trailOn         = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_TYPING:    g_App.autoHideTyping  = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_MUTEBADGE: g_App.mutedBadgeOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_CAPSBADGE: g_App.lockBadgesOn    = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_SHORTCUTS: g_App.shortcutToastOn = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_FADEVID:   g_App.fadeVideoOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
-        case IDC_CHK_SPOTLIGHT: g_App.spotlightOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_NAV_APPEAR:    g_App.activeTab = 0; break;
+        case IDC_NAV_MOTION:    g_App.activeTab = 1; break;
+        case IDC_NAV_SYSTEM:    g_App.activeTab = 2; break;
+        case IDC_BTN_GLASS:     g_App.material = 0; break;
+        case IDC_BTN_METAL:     g_App.material = 1; break;
+        case IDC_BTN_INK:       g_App.material = 2; break;
+        case IDC_BTN_CLAY:      g_App.material = 3; break;
+        case IDC_BTN_TINT0:     g_App.tintPreset = 0; break;
+        case IDC_BTN_TINT1:     g_App.tintPreset = 1; break;
+        case IDC_BTN_TINT2:     g_App.tintPreset = 2; break;
+        case IDC_BTN_TINT3:     g_App.tintPreset = 3; break;
+        case IDC_BTN_TINT4:     g_App.tintPreset = 4; break;
+        case IDC_CHK_REFRACT:   g_App.refractionOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_BREATHE:   g_App.breatheOn        = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_RIPPLE:    g_App.rippleOn         = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_SEARCH:    g_App.searchAnimOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_TRAIL:     g_App.trailOn          = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_SHAKE:     g_App.shakeSpotlightOn = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_TYPING:    g_App.autoHideTyping   = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_MUTEBADGE: g_App.mutedBadgeOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_CAPSBADGE: g_App.lockBadgesOn     = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_SHORTCUTS: g_App.shortcutToastOn  = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_FADEVID:   g_App.fadeVideoOn      = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
+        case IDC_CHK_SPOTLIGHT: g_App.spotlightOn      = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED); break;
         case IDC_CHK_HIDESYS:
             g_App.hideSysCur = (IsDlgButtonChecked(hwnd, id) == BST_CHECKED);
             if (g_App.hideSysCur) HideSystemCursors();
@@ -1499,7 +1712,7 @@ static void OpenSettingsWindow()
         RegisterClassExW(&wc);
 
         DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        RECT wr = { 0, 0, 480, 560 };
+        RECT wr = { 0, 0, 780, 580 };
         AdjustWindowRectEx(&wr, style, FALSE, 0);
 
         g_App.settingsHwnd = CreateWindowExW(
@@ -1519,51 +1732,65 @@ static void OpenSettingsWindow()
             return cw;
         };
 
-        mk(L"STATIC", L"", SS_OWNERDRAW, 20, 14, 440, 96, IDC_PREVIEW, nullptr);
+        // Sidebar navigation buttons
+        mk(L"BUTTON", L"Appearance",       BS_PUSHBUTTON | BS_LEFT, 20, 82,  172, 40, IDC_NAV_APPEAR, g_App.uiFont);
+        mk(L"BUTTON", L"Motion && Effects", BS_PUSHBUTTON | BS_LEFT, 20, 128, 172, 40, IDC_NAV_MOTION, g_App.uiFont);
+        mk(L"BUTTON", L"Badges && System",  BS_PUSHBUTTON | BS_LEFT, 20, 174, 172, 40, IDC_NAV_SYSTEM, g_App.uiFont);
 
-        mk(L"STATIC", L"Material", 0, 20, 118, 200, 18, -1, g_App.boldFont);
-        mk(L"BUTTON", L"Glass", BS_PUSHBUTTON, 20,  140, 104, 30, IDC_BTN_GLASS, g_App.uiFont);
-        mk(L"BUTTON", L"Metal", BS_PUSHBUTTON, 132, 140, 104, 30, IDC_BTN_METAL, g_App.uiFont);
-        mk(L"BUTTON", L"Ink",   BS_PUSHBUTTON, 244, 140, 104, 30, IDC_BTN_INK,   g_App.uiFont);
-        mk(L"BUTTON", L"Clay",  BS_PUSHBUTTON, 356, 140, 104, 30, IDC_BTN_CLAY,  g_App.uiFont);
+        // Quick action buttons pinned at bottom of sidebar
+        mk(L"BUTTON", L"Export .cur Files", BS_PUSHBUTTON, 20, 444, 172, 34, IDC_BTN_EXPORT, g_App.uiFont);
+        mk(L"BUTTON", L"Toggle Mic Mute",   BS_PUSHBUTTON, 20, 486, 172, 34, IDC_BTN_MUTE,   g_App.uiFont);
+        mk(L"BUTTON", L"Exit GlassCursor",  BS_PUSHBUTTON, 20, 528, 172, 34, IDC_BTN_EXIT,   g_App.uiFont);
 
-        mk(L"STATIC", L"Tint Preset", 0, 20, 178, 200, 18, -1, g_App.boldFont);
+        // Page header
+        mk(L"STATIC", L"Appearance", 0, 240, 22, 490, 34, IDC_HDR_PAGE, g_App.titleFont);
+        mk(L"STATIC", L"Sculpt your cursor material, tint, size, and glass blur.", 0, 240, 58, 500, 24, IDC_SUB_PAGE, g_App.uiFont);
+
+        // --- Page 0: Appearance ---
+        mk(L"STATIC", L"", SS_OWNERDRAW, 252, 112, 488, 104, IDC_PREVIEW, nullptr);
+
+        mk(L"STATIC", L"Material", 0, 256, 256, 200, 20, IDC_LBL_MAT, g_App.boldFont);
+        mk(L"BUTTON", L"Glass", BS_PUSHBUTTON, 256, 280, 112, 34, IDC_BTN_GLASS, g_App.uiFont);
+        mk(L"BUTTON", L"Metal", BS_PUSHBUTTON, 378, 280, 112, 34, IDC_BTN_METAL, g_App.uiFont);
+        mk(L"BUTTON", L"Ink",   BS_PUSHBUTTON, 500, 280, 112, 34, IDC_BTN_INK,   g_App.uiFont);
+        mk(L"BUTTON", L"Clay",  BS_PUSHBUTTON, 622, 280, 112, 34, IDC_BTN_CLAY,  g_App.uiFont);
+
+        mk(L"STATIC", L"Tint Preset", 0, 256, 322, 200, 18, IDC_LBL_TINT, g_App.boldFont);
         for (int i = 0; i < 5; ++i)
-            mk(L"BUTTON", kTintPresets[i].name, BS_PUSHBUTTON, 20 + i * 89, 198, 82, 26, IDC_BTN_TINT0 + i, g_App.uiFont);
+            mk(L"BUTTON", kTintPresets[i].name, BS_PUSHBUTTON, 256 + i * 98, 342, 88, 28, IDC_BTN_TINT0 + i, g_App.uiFont);
 
-        mk(L"STATIC", L"Size: 100%", 0, 20, 232, 220, 18, IDC_LBL_SIZE, g_App.uiFont);
-        HWND sSize = mk(TRACKBAR_CLASSW, L"", TBS_AUTOTICKS | TBS_HORZ, 20, 250, 440, 26, IDC_SLD_SIZE, nullptr);
+        mk(L"STATIC", L"Cursor size: 100%", 0, 256, 404, 300, 20, IDC_LBL_SIZE, g_App.uiFont);
+        HWND sSize = mk(TRACKBAR_CLASSW, L"", TBS_AUTOTICKS | TBS_HORZ, 256, 424, 480, 28, IDC_SLD_SIZE, nullptr);
         SendMessageW(sSize, TBM_SETRANGE, TRUE, MAKELPARAM(40, 200));
         SendMessageW(sSize, TBM_SETTICFREQ, 20, 0);
 
-        mk(L"STATIC", L"Refraction: 40%", 0, 20, 280, 220, 18, IDC_LBL_REFRACT, g_App.uiFont);
-        HWND sRef = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 298, 440, 24, IDC_SLD_REFRACT, nullptr);
+        mk(L"STATIC", L"Glass refraction: 40%", 0, 256, 456, 300, 20, IDC_LBL_REFRACT, g_App.uiFont);
+        HWND sRef = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 256, 476, 480, 26, IDC_SLD_REFRACT, nullptr);
         SendMessageW(sRef, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
 
-        mk(L"STATIC", L"Frosted blur: 0%", 0, 20, 326, 220, 18, IDC_LBL_BLUR, g_App.uiFont);
-        HWND sBlur = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 344, 440, 24, IDC_SLD_BLUR, nullptr);
+        mk(L"STATIC", L"Frosted blur: 0%", 0, 256, 506, 300, 20, IDC_LBL_BLUR, g_App.uiFont);
+        HWND sBlur = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 256, 526, 480, 26, IDC_SLD_BLUR, nullptr);
         SendMessageW(sBlur, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
 
-        // Clean 2-column checkbox layout (zero overlap at any DPI)
-        int yL = 378, yR = 378, rowH = 24;
-        mk(L"BUTTON", L"Bend behind (Glass)",       BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_REFRACT,   g_App.uiFont); yL += rowH;
-        mk(L"BUTTON", L"Breathe when still",        BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_BREATHE,   g_App.uiFont); yL += rowH;
-        mk(L"BUTTON", L"Click squish && ripple",    BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_RIPPLE,    g_App.uiFont); yL += rowH;
-        mk(L"BUTTON", L"Loading ring (when busy)",  BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_SEARCH,    g_App.uiFont); yL += rowH;
-        mk(L"BUTTON", L"Motion trail glow",         BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_TRAIL,     g_App.uiFont); yL += rowH;
-        mk(L"BUTTON", L"Auto-hide while typing",    BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_TYPING,    g_App.uiFont); yL += rowH;
-        mk(L"BUTTON", L"Start with Windows",        BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_STARTUP,   g_App.uiFont);
+        // --- Page 1: Motion & Effects (generous spacing) ---
+        int y = 132, step = 54;
+        mk(L"BUTTON", L"Bend what is behind cursor (Real-time Glass refraction)", BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_REFRACT,   g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Breathe gently when mouse is resting",                   BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_BREATHE,   g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Click squish && expanding glass ripple",                 BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_RIPPLE,    g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Search / loading ring (shows only when Windows is busy)",BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_SEARCH,    g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Comet motion trail glow on fast sweeps",                 BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_TRAIL,     g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Shake or spin cursor to auto-Spotlight (MacBook style)", BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_SHAKE,     g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Keep Spotlight mode always ON  (Ctrl + Alt + L)",        BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_SPOTLIGHT, g_App.uiFont);
 
-        mk(L"BUTTON", L"Muted toast badge",         BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_MUTEBADGE, g_App.uiFont); yR += rowH;
-        mk(L"BUTTON", L"CAPS / NUM toast badges",   BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_CAPSBADGE, g_App.uiFont); yR += rowH;
-        mk(L"BUTTON", L"Ctrl+C / V / Z toasts",     BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_SHORTCUTS, g_App.uiFont); yR += rowH;
-        mk(L"BUTTON", L"Fade in fullscreen videos", BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_FADEVID,   g_App.uiFont); yR += rowH;
-        mk(L"BUTTON", L"Spotlight (Ctrl+Alt+L)",    BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_SPOTLIGHT, g_App.uiFont); yR += rowH;
-        mk(L"BUTTON", L"Hide real cursor (^!H)",    BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_HIDESYS,   g_App.uiFont);
-
-        mk(L"BUTTON", L"Export .cur", BS_PUSHBUTTON, 20,  516, 138, 32, IDC_BTN_EXPORT, g_App.uiFont);
-        mk(L"BUTTON", L"Toggle Mute", BS_PUSHBUTTON, 171, 516, 138, 32, IDC_BTN_MUTE,   g_App.uiFont);
-        mk(L"BUTTON", L"Exit",        BS_PUSHBUTTON, 322, 516, 138, 32, IDC_BTN_EXIT,   g_App.uiFont);
+        // --- Page 2: Badges & System (generous spacing) ---
+        y = 132;
+        mk(L"BUTTON", L"Microphone Muted brief toast badge",                     BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_MUTEBADGE, g_App.uiFont); y += step;
+        mk(L"BUTTON", L"CAPS / NUM lock brief toast badges",                     BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_CAPSBADGE, g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Shortcut toasts  (Ctrl+C, Ctrl+V, Ctrl+Z)",              BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_SHORTCUTS, g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Auto-hide cursor while typing",                          BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_TYPING,    g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Fade out when idle during fullscreen videos",            BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_FADEVID,   g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Hide default Windows cursor  (Ctrl + Alt + H)",          BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_HIDESYS,   g_App.uiFont); y += step;
+        mk(L"BUTTON", L"Start automatically with Windows",                       BS_AUTOCHECKBOX, 264, y, 470, 28, IDC_CHK_STARTUP,   g_App.uiFont);
     }
 
     SyncSettingsUI();
@@ -1733,14 +1960,18 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 
     LoadSettings();
 
-    g_App.darkBrush = CreateSolidBrush(RGB(24, 27, 35));
-    g_App.cardBrush = CreateSolidBrush(RGB(34, 38, 49));
-    g_App.uiFont    = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_App.boldFont  = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    g_App.darkBrush    = CreateSolidBrush(RGB(31, 35, 44));
+    g_App.sidebarBrush = CreateSolidBrush(RGB(22, 25, 32));
+    g_App.cardBrush    = CreateSolidBrush(RGB(41, 46, 58));
+    g_App.uiFont       = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    g_App.boldFont     = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    g_App.titleFont    = CreateFontW(-24, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -1826,10 +2057,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     RestoreSystemCursors();
     for (int id = HK_GLASS; id <= HK_QUIT; ++id) UnregisterHotKey(g_App.hwnd, id);
     if (g_App.spotlightHwnd) DestroyWindow(g_App.spotlightHwnd);
-    if (g_App.darkBrush) DeleteObject(g_App.darkBrush);
-    if (g_App.cardBrush) DeleteObject(g_App.cardBrush);
-    if (g_App.uiFont)    DeleteObject(g_App.uiFont);
-    if (g_App.boldFont)  DeleteObject(g_App.boldFont);
+    if (g_App.darkBrush)    DeleteObject(g_App.darkBrush);
+    if (g_App.sidebarBrush) DeleteObject(g_App.sidebarBrush);
+    if (g_App.cardBrush)    DeleteObject(g_App.cardBrush);
+    if (g_App.uiFont)       DeleteObject(g_App.uiFont);
+    if (g_App.boldFont)     DeleteObject(g_App.boldFont);
+    if (g_App.titleFont)    DeleteObject(g_App.titleFont);
     CoUninitialize();
     if (mutex) CloseHandle(mutex);
     return 0;
