@@ -1151,8 +1151,6 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
     int winY = cursor.y - static_cast<int>(kHotspotY);
     SetWindowPos(g_App.hwnd, HWND_TOPMOST, winX, winY, kOverlayW, kOverlayH,
                  SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    if (g_App.settingsHwnd && IsWindowVisible(g_App.settingsHwnd))
-        BringWindowToTop(g_App.hwnd);
 
     UpdateSpotlight(cursor);
     UpdateDesktopFrame(now, cursor);
@@ -1432,6 +1430,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
 
     case WM_COMMAND:
     {
+        if (HIWORD(wp) != BN_CLICKED)
+            return 0;
         int id = LOWORD(wp);
         switch (id)
         {
@@ -1498,10 +1498,13 @@ static void OpenSettingsWindow()
         wc.lpszClassName = cls;
         RegisterClassExW(&wc);
 
+        DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        RECT wr = { 0, 0, 480, 560 };
+        AdjustWindowRectEx(&wr, style, FALSE, 0);
+
         g_App.settingsHwnd = CreateWindowExW(
-            0, cls, L"GlassCursor Settings",
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-            CW_USEDEFAULT, CW_USEDEFAULT, 420, 650,
+            0, cls, L"GlassCursor Settings", style,
+            CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top,
             nullptr, nullptr, hInst, nullptr);
 
         BOOL dark = TRUE;
@@ -1516,49 +1519,51 @@ static void OpenSettingsWindow()
             return cw;
         };
 
-        mk(L"STATIC", L"", SS_OWNERDRAW, 20, 14, 364, 92, IDC_PREVIEW, nullptr);
+        mk(L"STATIC", L"", SS_OWNERDRAW, 20, 14, 440, 96, IDC_PREVIEW, nullptr);
 
-        mk(L"STATIC", L"Material", 0, 20, 114, 200, 18, -1, g_App.boldFont);
-        mk(L"BUTTON", L"Glass", BS_PUSHBUTTON, 20,  136, 85, 30, IDC_BTN_GLASS, g_App.uiFont);
-        mk(L"BUTTON", L"Metal", BS_PUSHBUTTON, 113, 136, 85, 30, IDC_BTN_METAL, g_App.uiFont);
-        mk(L"BUTTON", L"Ink",   BS_PUSHBUTTON, 206, 136, 85, 30, IDC_BTN_INK,   g_App.uiFont);
-        mk(L"BUTTON", L"Clay",  BS_PUSHBUTTON, 299, 136, 85, 30, IDC_BTN_CLAY,  g_App.uiFont);
+        mk(L"STATIC", L"Material", 0, 20, 118, 200, 18, -1, g_App.boldFont);
+        mk(L"BUTTON", L"Glass", BS_PUSHBUTTON, 20,  140, 104, 30, IDC_BTN_GLASS, g_App.uiFont);
+        mk(L"BUTTON", L"Metal", BS_PUSHBUTTON, 132, 140, 104, 30, IDC_BTN_METAL, g_App.uiFont);
+        mk(L"BUTTON", L"Ink",   BS_PUSHBUTTON, 244, 140, 104, 30, IDC_BTN_INK,   g_App.uiFont);
+        mk(L"BUTTON", L"Clay",  BS_PUSHBUTTON, 356, 140, 104, 30, IDC_BTN_CLAY,  g_App.uiFont);
 
-        mk(L"STATIC", L"Tint Preset", 0, 20, 174, 200, 18, -1, g_App.boldFont);
+        mk(L"STATIC", L"Tint Preset", 0, 20, 178, 200, 18, -1, g_App.boldFont);
         for (int i = 0; i < 5; ++i)
-            mk(L"BUTTON", kTintPresets[i].name, BS_PUSHBUTTON, 20 + i * 74, 194, 68, 26, IDC_BTN_TINT0 + i, g_App.uiFont);
+            mk(L"BUTTON", kTintPresets[i].name, BS_PUSHBUTTON, 20 + i * 89, 198, 82, 26, IDC_BTN_TINT0 + i, g_App.uiFont);
 
-        mk(L"STATIC", L"Size: 100%", 0, 20, 228, 200, 18, IDC_LBL_SIZE, g_App.uiFont);
-        HWND sSize = mk(TRACKBAR_CLASSW, L"", TBS_AUTOTICKS | TBS_HORZ, 20, 246, 364, 26, IDC_SLD_SIZE, nullptr);
+        mk(L"STATIC", L"Size: 100%", 0, 20, 232, 220, 18, IDC_LBL_SIZE, g_App.uiFont);
+        HWND sSize = mk(TRACKBAR_CLASSW, L"", TBS_AUTOTICKS | TBS_HORZ, 20, 250, 440, 26, IDC_SLD_SIZE, nullptr);
         SendMessageW(sSize, TBM_SETRANGE, TRUE, MAKELPARAM(40, 200));
         SendMessageW(sSize, TBM_SETTICFREQ, 20, 0);
 
-        mk(L"STATIC", L"Refraction: 40%", 0, 20, 276, 200, 18, IDC_LBL_REFRACT, g_App.uiFont);
-        HWND sRef = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 294, 364, 24, IDC_SLD_REFRACT, nullptr);
+        mk(L"STATIC", L"Refraction: 40%", 0, 20, 280, 220, 18, IDC_LBL_REFRACT, g_App.uiFont);
+        HWND sRef = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 298, 440, 24, IDC_SLD_REFRACT, nullptr);
         SendMessageW(sRef, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
 
-        mk(L"STATIC", L"Frosted blur: 0%", 0, 20, 322, 200, 18, IDC_LBL_BLUR, g_App.uiFont);
-        HWND sBlur = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 340, 364, 24, IDC_SLD_BLUR, nullptr);
+        mk(L"STATIC", L"Frosted blur: 0%", 0, 20, 326, 220, 18, IDC_LBL_BLUR, g_App.uiFont);
+        HWND sBlur = mk(TRACKBAR_CLASSW, L"", TBS_HORZ, 20, 344, 440, 24, IDC_SLD_BLUR, nullptr);
         SendMessageW(sBlur, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
 
-        int y = 372;
-        mk(L"BUTTON", L"Bend what is behind (Glass)",       BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_REFRACT,   g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Breathe when still",                BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_BREATHE,   g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Click squish && ripple",            BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_RIPPLE,    g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Search/loading ring (when busy)",   BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_SEARCH,    g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Motion trail glow",                 BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_TRAIL,     g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Auto-hide while typing",            BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_TYPING,    g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Muted badge (brief toast)",         BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_MUTEBADGE, g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"CAPS / NUM badges (brief toast)",   BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_CAPSBADGE, g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Ctrl+C / V / Z shortcut toasts",    BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_SHORTCUTS, g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Fade during fullscreen videos",     BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_FADEVID,   g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Spotlight mode (Ctrl+Alt+L)",       BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_SPOTLIGHT, g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Hide system cursor (Ctrl+Alt+H)",   BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_HIDESYS,   g_App.uiFont); y += 22;
-        mk(L"BUTTON", L"Start with Windows",                BS_AUTOCHECKBOX, 22, y, 360, 20, IDC_CHK_STARTUP,   g_App.uiFont);
+        // Clean 2-column checkbox layout (zero overlap at any DPI)
+        int yL = 378, yR = 378, rowH = 24;
+        mk(L"BUTTON", L"Bend behind (Glass)",       BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_REFRACT,   g_App.uiFont); yL += rowH;
+        mk(L"BUTTON", L"Breathe when still",        BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_BREATHE,   g_App.uiFont); yL += rowH;
+        mk(L"BUTTON", L"Click squish && ripple",    BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_RIPPLE,    g_App.uiFont); yL += rowH;
+        mk(L"BUTTON", L"Loading ring (when busy)",  BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_SEARCH,    g_App.uiFont); yL += rowH;
+        mk(L"BUTTON", L"Motion trail glow",         BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_TRAIL,     g_App.uiFont); yL += rowH;
+        mk(L"BUTTON", L"Auto-hide while typing",    BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_TYPING,    g_App.uiFont); yL += rowH;
+        mk(L"BUTTON", L"Start with Windows",        BS_AUTOCHECKBOX, 22,  yL, 210, 20, IDC_CHK_STARTUP,   g_App.uiFont);
 
-        mk(L"BUTTON", L"Export .cur", BS_PUSHBUTTON, 20,  572, 114, 30, IDC_BTN_EXPORT, g_App.uiFont);
-        mk(L"BUTTON", L"Toggle Mute", BS_PUSHBUTTON, 145, 572, 114, 30, IDC_BTN_MUTE,   g_App.uiFont);
-        mk(L"BUTTON", L"Exit",        BS_PUSHBUTTON, 270, 572, 114, 30, IDC_BTN_EXIT,   g_App.uiFont);
+        mk(L"BUTTON", L"Muted toast badge",         BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_MUTEBADGE, g_App.uiFont); yR += rowH;
+        mk(L"BUTTON", L"CAPS / NUM toast badges",   BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_CAPSBADGE, g_App.uiFont); yR += rowH;
+        mk(L"BUTTON", L"Ctrl+C / V / Z toasts",     BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_SHORTCUTS, g_App.uiFont); yR += rowH;
+        mk(L"BUTTON", L"Fade in fullscreen videos", BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_FADEVID,   g_App.uiFont); yR += rowH;
+        mk(L"BUTTON", L"Spotlight (Ctrl+Alt+L)",    BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_SPOTLIGHT, g_App.uiFont); yR += rowH;
+        mk(L"BUTTON", L"Hide real cursor (^!H)",    BS_AUTOCHECKBOX, 246, yR, 214, 20, IDC_CHK_HIDESYS,   g_App.uiFont);
+
+        mk(L"BUTTON", L"Export .cur", BS_PUSHBUTTON, 20,  516, 138, 32, IDC_BTN_EXPORT, g_App.uiFont);
+        mk(L"BUTTON", L"Toggle Mute", BS_PUSHBUTTON, 171, 516, 138, 32, IDC_BTN_MUTE,   g_App.uiFont);
+        mk(L"BUTTON", L"Exit",        BS_PUSHBUTTON, 322, 516, 138, 32, IDC_BTN_EXIT,   g_App.uiFont);
     }
 
     SyncSettingsUI();
