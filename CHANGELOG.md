@@ -1,6 +1,14 @@
 # Changelog
 
-All notable changes to **GlassCursor** from `v1` through `v8`.
+All notable changes to **GlassCursor** from `v1` through `v9`.
+
+## v9 — Native-Look Custom-Drawn Windows 11 Settings UI & Start/Search Fix
+- **Auto-Restore Cursor in Start & Search Menus:** Detects `StartMenuExperienceHost.exe`, `SearchHost.exe`, `SearchApp.exe`, and `ShellExperienceHost.exe` and temporarily restores the native Windows cursor while Start/Search is open, then seamlessly switches back to the glass cursor afterward.
+- **Custom-Drawn Windows 11 Settings UI (`880 × 600`):** Double-buffered, zero-flicker Fluent dark interface (`#202020` canvas, `#2B2B2B` rounded setting cards, `#383838` borders, `#60CDFF` sky-blue accent) with zero legacy white Win32 buttons:
+  - Left sidebar with app icon header, rounded active tab pill, and `#60CDFF` left indicator bar
+  - Row-based setting cards with glyph, bold title, subtitle, and **authentic Windows 11 `On` / `Off` pill toggle switches**
+  - Flat rounded dark **Material** & **Tint Preset** buttons with live color swatches
+  - Smooth custom-drawn dark **sliders**
 
 ## v8 — MacBook-Style Shake to Spotlight & Windows 11 Settings UI
 - **Shake / Spin to Spotlight:** Rapidly rubbing, shaking, or spinning the cursor automatically activates the **Spotlight** cutout and swells the cursor slightly (like macOS “Shake mouse pointer to locate”), then smoothly turns off when you scroll away calmly.
