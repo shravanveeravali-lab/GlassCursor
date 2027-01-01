@@ -553,39 +553,8 @@ static void UpdateSpotlight(POINT cursor)
     SetWindowRgn(g_App.spotlightHwnd, outer, TRUE);
 }
 
-// ---------------------------------------------------------------------------
-// Detect Windows Start Menu / Search / Shell flyouts so cursor never vanishes
-// ---------------------------------------------------------------------------
-static bool IsShellFlyoutActive()
-{
-    HWND fg = GetForegroundWindow();
-    if (!fg) return false;
-
-    DWORD pid = 0;
-    GetWindowThreadProcessId(fg, &pid);
-    if (!pid) return false;
-
-    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!proc) return false;
-
-    wchar_t path[MAX_PATH]{};
-    DWORD len = MAX_PATH;
-    bool isShell = false;
-    if (QueryFullProcessImageNameW(proc, 0, path, &len))
-    {
-        wchar_t* file = wcsrchr(path, L'\\');
-        const wchar_t* name = file ? (file + 1) : path;
-        if (_wcsicmp(name, L"StartMenuExperienceHost.exe") == 0 ||
-            _wcsicmp(name, L"SearchHost.exe") == 0 ||
-            _wcsicmp(name, L"SearchApp.exe") == 0 ||
-            _wcsicmp(name, L"ShellExperienceHost.exe") == 0)
-        {
-            isShell = true;
-        }
-    }
-    CloseHandle(proc);
-    return isShell;
-}
+// Keep glass cursor hidden/active cleanly without restoring on Start Menu
+static void RemoveUnusedShellHelper() {}
 
 // ---------------------------------------------------------------------------
 // Fullscreen detection
@@ -1244,35 +1213,6 @@ static void RenderFrame(double now, float dt, POINT cursor, bool& isActive)
         breathe = 1.0f + 0.032f * ramp * std::sin(static_cast<float>(now) * 2.2f);
     }
 
-    // Auto-restore native cursor when Start Menu / Search / Shell flyout is open
-    // (Windows protects those OS bands from normal non-UIAccess overlays)
-    static bool s_shellOverride = false;
-    if (g_App.hideSysCur)
-    {
-        bool shellActive = IsShellFlyoutActive();
-        if (shellActive && !s_shellOverride)
-        {
-            s_shellOverride = true;
-            RestoreSystemCursors();
-        }
-        else if (!shellActive && s_shellOverride)
-        {
-            s_shellOverride = false;
-            HideSystemCursors();
-        }
-    }
-    else
-    {
-        s_shellOverride = false;
-    }
-
-    if (s_shellOverride)
-    {
-        ShowWindow(g_App.hwnd, SW_HIDE);
-        isActive = false;
-        return;
-    }
-
     int winX = cursor.x - static_cast<int>(kHotspotX);
     int winY = cursor.y - static_cast<int>(kHotspotY);
     SetWindowPos(g_App.hwnd, HWND_TOPMOST, winX, winY, kOverlayW, kOverlayH,
@@ -1460,23 +1400,23 @@ struct ToggleRow
 };
 
 static const ToggleRow kMotionRows[7] = {
-    { IDC_CHK_REFRACT,   L"Bend screen behind",      L"Real-time DXGI glass refraction",                  L"◈" },
-    { IDC_CHK_BREATHE,   L"Breathe when still",      L"Gentle scale pulse while the mouse rests",         L"◎" },
-    { IDC_CHK_RIPPLE,    L"Click squish & ripple",   L"Soft press feedback and expanding glass ring",     L"◉" },
-    { IDC_CHK_SEARCH,    L"Loading ring when busy",  L"Animated scan ring only during Windows busy state",L"⟳" },
-    { IDC_CHK_TRAIL,     L"Motion trail glow",       L"Subtle fading comet glow on fast sweeps",          L"≈" },
-    { IDC_CHK_SHAKE,     L"Shake to Spotlight",      L"Rub or spin cursor like MacBook to highlight it",  L"✦" },
-    { IDC_CHK_SPOTLIGHT, L"Keep Spotlight always ON",L"Shortcut: Ctrl + Alt + L",                         L"☼" },
+    { IDC_CHK_REFRACT,   L"Bend screen behind",       L"Real-time DXGI glass refraction",                   L"\u25C8" },
+    { IDC_CHK_BREATHE,   L"Breathe when still",       L"Gentle scale pulse while the mouse rests",          L"\u25CE" },
+    { IDC_CHK_RIPPLE,    L"Click squish & ripple",    L"Soft press feedback and expanding glass ring",      L"\u25C9" },
+    { IDC_CHK_SEARCH,    L"Loading ring when busy",   L"Animated scan ring only during Windows busy state", L"\u27F3" },
+    { IDC_CHK_TRAIL,     L"Motion trail glow",        L"Subtle fading comet glow on fast sweeps",           L"\u2248" },
+    { IDC_CHK_SHAKE,     L"Shake to Spotlight",       L"Rub or spin cursor like MacBook to highlight it",   L"\u2726" },
+    { IDC_CHK_SPOTLIGHT, L"Keep Spotlight always ON", L"Shortcut: Ctrl + Alt + L",                          L"\u263C" },
 };
 
 static const ToggleRow kSystemRows[7] = {
-    { IDC_CHK_MUTEBADGE, L"Muted toast badge",       L"Briefly pops up when microphone is muted",         L"⊘" },
-    { IDC_CHK_CAPSBADGE, L"CAPS / NUM toast badges", L"Briefly shows when lock keys are toggled ON",      L"⌨" },
-    { IDC_CHK_SHORTCUTS, L"Shortcut toasts",         L"Brief pills for Ctrl+C, Ctrl+V, and Ctrl+Z",       L"⌘" },
-    { IDC_CHK_TYPING,    L"Auto-hide while typing",  L"Fades cursor out cleanly when typing text",        L"✎" },
-    { IDC_CHK_FADEVID,   L"Fade during videos",      L"Hides cursor when idle over fullscreen windows",   L"▶" },
-    { IDC_CHK_HIDESYS,   L"Hide default cursor",     L"Auto-restores in Start/Search menu  (Ctrl+Alt+H)", L"⬚" },
-    { IDC_CHK_STARTUP,   L"Start with Windows",      L"Runs automatically when you sign in",              L"↻" },
+    { IDC_CHK_MUTEBADGE, L"Muted toast badge",        L"Briefly pops up when microphone is muted",          L"\u2298" },
+    { IDC_CHK_CAPSBADGE, L"CAPS / NUM toast badges",  L"Briefly shows when lock keys are toggled ON",       L"\u2328" },
+    { IDC_CHK_SHORTCUTS, L"Shortcut toasts",          L"Brief pills for Ctrl+C, Ctrl+V, and Ctrl+Z",        L"\u2318" },
+    { IDC_CHK_TYPING,    L"Auto-hide while typing",   L"Fades cursor out cleanly when typing text",         L"\u270E" },
+    { IDC_CHK_FADEVID,   L"Fade during videos",       L"Hides cursor when idle over fullscreen windows",    L"\u25B6" },
+    { IDC_CHK_HIDESYS,   L"Hide default cursor",      L"Quick safety toggle: Ctrl + Alt + H",              L"\u2B1A" },
+    { IDC_CHK_STARTUP,   L"Start with Windows",       L"Runs automatically when you sign in",               L"\u21BB" },
 };
 
 struct UiHitRect { RECT rc; int id; };
@@ -1670,11 +1610,11 @@ static void RenderSettingsUI(HWND hwnd, HDC targetDC)
     SelectObject(hdc, g_App.uiFont);
     SetTextColor(hdc, RGB(164, 164, 164));
     RECT t2 = { 78, 49, 240, 68 };
-    DrawTextW(hdc, L"Version 9.0  •  Windows 11", -1, &t2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(hdc, L"Version 9.1  \u2022  Windows 11", -1, &t2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
     // Sidebar navigation items
     const wchar_t* navLabels[3] = { L"Appearance", L"Motion & Effects", L"Badges & System" };
-    const wchar_t* navGlyphs[3] = { L"◈", L"✦", L"⚙" };
+    const wchar_t* navGlyphs[3] = { L"\u25C8", L"\u2726", L"\u2699" };
     for (int i = 0; i < 3; ++i)
     {
         int id = IDC_NAV_APPEAR + i;
@@ -1697,7 +1637,7 @@ static void RenderSettingsUI(HWND hwnd, HDC targetDC)
 
         SetTextColor(hdc, active ? RGB(255, 255, 255) : RGB(214, 214, 214));
         RECT lr = { nr.left + 44, nr.top, nr.right - 10, nr.bottom };
-        DrawTextW(hdc, navLabels[i], -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(hdc, navLabels[i], -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
 
     // Bottom sidebar flat Fluent action buttons
@@ -1724,7 +1664,7 @@ static void RenderSettingsUI(HWND hwnd, HDC targetDC)
     const wchar_t* pageTitle = (g_App.activeTab == 0) ? L"Appearance"
                              : (g_App.activeTab == 1) ? L"Motion & Effects"
                              : L"Badges & System";
-    DrawTextW(hdc, pageTitle, -1, &hdr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(hdc, pageTitle, -1, &hdr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
     SelectObject(hdc, g_App.uiFont);
     if (g_App.activeTab == 0)
@@ -1816,7 +1756,7 @@ static void RenderSettingsUI(HWND hwnd, HDC targetDC)
             SelectObject(hdc, g_App.boldFont);
             SetTextColor(hdc, RGB(248, 248, 248));
             RECT tr = { card.left + 52, card.top + 11, card.right - 104, card.top + 34 };
-            DrawTextW(hdc, rows[i].title, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(hdc, rows[i].title, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             SelectObject(hdc, g_App.uiFont);
             SetTextColor(hdc, RGB(164, 164, 164));

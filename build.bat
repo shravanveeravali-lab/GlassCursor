@@ -14,7 +14,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-cl /nologo /std:c++20 /O2 /EHsc /W4 /permissive- ^
+cl /nologo /utf-8 /std:c++20 /O2 /EHsc /W4 /permissive- ^
    /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
    src\main.cpp ^
    /Fe:build\GlassCursor.exe ^

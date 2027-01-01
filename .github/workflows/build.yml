@@ -24,7 +24,7 @@ jobs:
         run: |
           if not exist build mkdir build
           rc /nologo /fo build\resource.res src\resource.rc
-          cl /nologo /std:c++20 /O2 /EHsc /W4 /permissive- /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX src\main.cpp /Fe:build\GlassCursor.exe /Fo:build\main.obj /link /SUBSYSTEM:WINDOWS build\resource.res d3d11.lib dxgi.lib d3dcompiler.lib dcomp.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib comctl32.lib dwmapi.lib
+          cl /nologo /utf-8 /std:c++20 /O2 /EHsc /W4 /permissive- /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX src\main.cpp /Fe:build\GlassCursor.exe /Fo:build\main.obj /link /SUBSYSTEM:WINDOWS build\resource.res d3d11.lib dxgi.lib d3dcompiler.lib dcomp.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib comctl32.lib dwmapi.lib
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
