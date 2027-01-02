@@ -340,11 +340,19 @@ float4 PSMain(VSOut input) : SV_TARGET
             }
             float rimGlow = smoothstep(0.45, 1.0, fresnel);
             float edgeBevel = smoothstep(0.0, 0.06, -d) * (1.0 - smoothstep(0.06, 0.14, -d));
-            curRGB = refracted * lerp(tint, float3(1.0, 1.0, 1.0), 0.22);
-            curRGB = lerp(curRGB, curRGB * 0.68, (1.0 - depth) * 0.35);
-            curRGB += lerp(float3(1.0, 1.0, 1.0), tint, 0.25) * (spec1 * 0.95 + spec2 * 0.25 + rimGlow * 0.55 + edgeBevel * 0.20 + shimmer * fresnel);
+
+            // Guard against DRM/protected video sites returning pure black from DXGI capture
+            float bgLum = dot(refracted, float3(0.299, 0.587, 0.114));
+            float blackGuard = smoothstep(0.0, 0.09, bgLum);
+            float3 fallbackGlass = lerp(float3(0.42, 0.46, 0.54), tint * 0.92, fresnel);
+            float3 glassBase = lerp(fallbackGlass, refracted * lerp(tint, float3(1.0, 1.0, 1.0), 0.22), blackGuard);
+
+            curRGB = lerp(glassBase, glassBase * 0.72, (1.0 - depth) * 0.30);
+            curRGB += lerp(float3(1.0, 1.0, 1.0), tint, 0.25) * (spec1 * 0.95 + spec2 * 0.28 + rimGlow * 0.62 + edgeBevel * 0.22 + shimmer * fresnel);
             curRGB = saturate(curRGB);
-            alpha = g_RefractionOn != 0 ? 0.96 : (0.36 + 0.50 * fresnel + 0.35 * spec1);
+            float targetA = g_RefractionOn != 0 ? lerp(0.56 + 0.38 * fresnel + 0.25 * spec1, 0.96, blackGuard)
+                                                : (0.36 + 0.50 * fresnel + 0.35 * spec1);
+            alpha = saturate(targetA);
         }
         else if (g_Material == 1)
         {
